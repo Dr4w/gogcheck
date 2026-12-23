@@ -90,6 +90,6 @@ public sealed class FileDiscoveryAndRunnerTests : IDisposable
 
     private sealed class StubBinVerifier(BinCheckResult result) : IBinChecksumVerifier
     {
-        public BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false) => result;
+        public BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false, CancellationToken cancellationToken = default) => result;
     }
 }

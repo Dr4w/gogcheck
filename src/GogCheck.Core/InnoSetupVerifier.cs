@@ -7,13 +7,23 @@ public sealed record ProcessExecutionResult(int ExitCode, string StandardOutput,
 
 public interface IProcessRunner
 {
-    ProcessExecutionResult Run(string fileName, IReadOnlyList<string> arguments, string? prependToPath = null);
+    ProcessExecutionResult Run(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        string? prependToPath = null,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class DefaultProcessRunner : IProcessRunner
 {
-    public ProcessExecutionResult Run(string fileName, IReadOnlyList<string> arguments, string? prependToPath = null)
+    public ProcessExecutionResult Run(
+        string fileName,
+        IReadOnlyList<string> arguments,
+        string? prependToPath = null,
+        CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         var startInfo = new ProcessStartInfo
         {
             FileName = fileName,
@@ -41,9 +51,29 @@ public sealed class DefaultProcessRunner : IProcessRunner
         using var process = Process.Start(startInfo)
             ?? throw new InvalidOperationException($"Failed to start process '{fileName}'.");
 
-        var stdoutTask = process.StandardOutput.ReadToEndAsync();
-        var stderrTask = process.StandardError.ReadToEndAsync();
-        process.WaitForExit();
+        var stdoutTask = process.StandardOutput.ReadToEndAsync(CancellationToken.None);
+        var stderrTask = process.StandardError.ReadToEndAsync(CancellationToken.None);
+
+        try
+        {
+            process.WaitForExitAsync(cancellationToken).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException)
+        {
+            try
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+            }
+            catch
+            {
+                // Best-effort process cleanup on cancellation.
+            }
+
+            throw;
+        }
 
         return new ProcessExecutionResult(process.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
     }
@@ -51,7 +81,7 @@ public sealed class DefaultProcessRunner : IProcessRunner
 
 public interface IInnoSetupVerifier
 {
-    InnoCheckResult Verify(string exePath, ScanOptions options);
+    InnoCheckResult Verify(string exePath, ScanOptions options, CancellationToken cancellationToken = default);
 }
 
 public sealed class InnoSetupVerifier : IInnoSetupVerifier
@@ -67,10 +97,11 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         _executableLocator = executableLocator ?? FindExecutableOnPath;
     }
 
-    public InnoCheckResult Verify(string exePath, ScanOptions options)
+    public InnoCheckResult Verify(string exePath, ScanOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(exePath);
         ArgumentNullException.ThrowIfNull(options);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var innoExtractExe = ResolveInnoExtract(options.InnoExtractPath);
         if (innoExtractExe is null)
@@ -92,7 +123,11 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         ProcessExecutionResult probeResult;
         try
         {
-            probeResult = _processRunner.Run(innoExtractExe, ["--info", fullExePath], options.UnrarDirectory);
+            probeResult = _processRunner.Run(innoExtractExe, ["--info", fullExePath], options.UnrarDirectory, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -121,7 +156,12 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
             listResult = _processRunner.Run(
                 innoExtractExe,
                 ["--list-sizes", "--list-checksums", "--silent", fullExePath],
-                options.UnrarDirectory);
+                options.UnrarDirectory,
+                cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {
@@ -183,7 +223,11 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         ProcessExecutionResult extractResult;
         try
         {
-            extractResult = _processRunner.Run(innoExtractExe, extractArgs, options.UnrarDirectory);
+            extractResult = _processRunner.Run(innoExtractExe, extractArgs, options.UnrarDirectory, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
         }
         catch (Exception ex)
         {

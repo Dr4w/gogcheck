@@ -6,7 +6,7 @@ namespace GogCheck.Core;
 
 public interface IBinChecksumVerifier
 {
-    BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false);
+    BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false, CancellationToken cancellationToken = default);
 }
 
 public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
@@ -23,9 +23,10 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
         _chunkSize = chunkSize;
     }
 
-    public BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false)
+    public BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(exePath);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var fullExePath = Path.GetFullPath(exePath);
         var directory = Path.GetDirectoryName(fullExePath) ?? Directory.GetCurrentDirectory();
@@ -33,7 +34,7 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
         var baseName = StripExeExtension(fileName);
 
         var matchingBins = FindMatchingBinFiles(directory, baseName);
-        var rawPrefix = FindLastGogCrcStringPrefix(fullExePath, _chunkSize);
+        var rawPrefix = FindLastGogCrcStringPrefix(fullExePath, _chunkSize, cancellationToken);
 
         if (rawPrefix is null)
         {
@@ -123,6 +124,7 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
 
         foreach (var binPath in matchingBins)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var binFileName = Path.GetFileName(binPath);
             var partToken = ExtractPartToken(binFileName, baseName);
 
@@ -157,8 +159,7 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
 
             try
             {
-                using var stream = File.OpenRead(binPath);
-                var actualMd5 = Convert.ToHexStringLower(MD5.HashData(stream));
+                var actualMd5 = ComputeMd5Cancellable(binPath, cancellationToken);
                 var ok = string.Equals(actualMd5, expectedMd5, StringComparison.OrdinalIgnoreCase);
                 if (!ok)
                 {
@@ -218,21 +219,41 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
             ? fileName[..^4]
             : fileName;
 
-    public static string? FindLastGogCrcStringPrefix(string filePath, int chunkSize = DefaultChunkSize)
+    public static string? FindLastGogCrcStringPrefix(string filePath, int chunkSize = DefaultChunkSize, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(chunkSize, Marker.Length);
 
         using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-        var markerOffset = FindLastMarkerOffset(stream, chunkSize);
+        var markerOffset = FindLastMarkerOffset(stream, chunkSize, cancellationToken);
         if (markerOffset < 0)
         {
             return null;
         }
 
-        return ReadAlphanumericPrefixBefore(stream, markerOffset);
+        return ReadAlphanumericPrefixBefore(stream, markerOffset, cancellationToken);
     }
 
-    private static long FindLastMarkerOffset(FileStream stream, int chunkSize)
+    private static string ComputeMd5Cancellable(string filePath, CancellationToken cancellationToken)
+    {
+        using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1024 * 1024);
+        var buffer = new byte[1024 * 1024];
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var read = stream.Read(buffer, 0, buffer.Length);
+            if (read == 0)
+            {
+                break;
+            }
+
+            hasher.AppendData(buffer, 0, read);
+        }
+
+        return Convert.ToHexStringLower(hasher.GetHashAndReset());
+    }
+
+    private static long FindLastMarkerOffset(FileStream stream, int chunkSize, CancellationToken cancellationToken)
     {
         var markerBytes = Encoding.ASCII.GetBytes(Marker);
         var overlap = markerBytes.Length - 1;
@@ -241,6 +262,7 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
 
         while (position > 0)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var readSize = (int)Math.Min(chunkSize, position);
             position -= readSize;
             stream.Position = position;
@@ -304,7 +326,7 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
     private static byte ToUpperAscii(byte b) =>
         b is >= (byte)'a' and <= (byte)'z' ? (byte)(b - 32) : b;
 
-    private static string ReadAlphanumericPrefixBefore(FileStream stream, long markerOffset)
+    private static string ReadAlphanumericPrefixBefore(FileStream stream, long markerOffset, CancellationToken cancellationToken)
     {
         var collected = new List<byte>();
         var position = markerOffset;
@@ -312,6 +334,7 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
 
         while (position > 0 && collected.Count < MaxPrefixLength)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var readSize = (int)Math.Min(buffer.Length, position);
             position -= readSize;
             stream.Position = position;

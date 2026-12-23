@@ -244,8 +244,13 @@ public sealed class InnoSetupVerifierTests : IDisposable
 
         public List<(string FileName, IReadOnlyList<string> Arguments, string? PrependToPath)> Calls { get; } = [];
 
-        public ProcessExecutionResult Run(string fileName, IReadOnlyList<string> arguments, string? prependToPath = null)
+        public ProcessExecutionResult Run(
+            string fileName,
+            IReadOnlyList<string> arguments,
+            string? prependToPath = null,
+            CancellationToken cancellationToken = default)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             Calls.Add((fileName, arguments, prependToPath));
             return _responses.Count > 0
                 ? _responses.Dequeue()

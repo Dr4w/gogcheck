@@ -5,6 +5,7 @@
 - [For Windows Users](#for-windows-users)
   - [Cygwin and Git Bash](#cygwin-and-git-bash)
   - [WSL](#wsl)
+- [GogCheck.Wpf — differenze rispetto allo script](#gogcheckwpf--differenze-rispetto-allo-script)
 - [Advanced Workflows](#advanced-workflows)
 - [Q&A](#qa)
 
@@ -140,6 +141,33 @@ sudo apt install osslsigncode innoextract unrar curl perl coreutils
 Mark the scripts as executable: `chmod +x gogcheck makecertfile`.  
 To run gogcheck from anywhere inside WSL, for example put it in `/usr/local/bin`: `cp gogcheck /usr/local/bin`.  
 When editing the scripts from within Windows, make sure the editor you are using is respecting the Unix/Linux "LF" newline character format. On a recent, fully updated Windows 10/11 build, notepad.exe can be used. To instead edit the scripts from within WSL, use a Linux editor (for example nano: `nano gogcheck`; save with Ctrl-x).  
+
+# GogCheck.Wpf — differenze rispetto allo script
+
+A Windows desktop app (`src/GogCheck.Wpf`) and reusable library (`src/GogCheck.Core`) built on **.NET 10** are available alongside the Bash script.
+
+**Requirements:** Windows 10/11 + [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (updated via Windows Update). Optional: `innoextract.exe` for Inno Setup checks and `unrar.exe`/`unar.exe` for RAR archive test-extraction.
+
+| Aspetto | Script Bash (`gogcheck`) | `GogCheck.Wpf` / `GogCheck.Core` |
+| --- | --- | --- |
+| Verifica firma | `osslsigncode` + `certfile` / `makecertfile` | **`WinVerifyTrust` nativo Windows** (`wintrust.dll` + `crypt32.dll`), fail-closed, nessun bundle CA |
+| Identità firmatario | Prima riga `Subject:` | Parsing X.500 `O=` (`2.5.4.10`) con confronto esatto normalizzato (`GOG Sp. z o.o.`, `GOG sp. z o.o`, `GOG Limited`) |
+| Shell / Dipendenze | Git Bash / Cygwin / WSL + `tac`, `md5sum`, `file`, `curl`, `perl` | Nessuna shell POSIX; solo `innoextract.exe` (e opzionale `unrar.exe`) per i controlli Inno/RAR |
+| Ordine | Sequenziale (`sort -z`) | Sequenziale di default (`MaxDegreeOfParallelism = 1`) |
+| Annullamento | `Ctrl+C` (`SIGINT`) | Pulsante **Stop** (`CancellationToken` propagato a MD5 e `Kill` del processo `innoextract`) |
+| Output | Testo ANSI, `-c` / `-1` / `-S` | `DataGrid` + pannello dettagli + export `TXT` / `CSV` / `JSON` |
+| Tema | Terminale | `ThemeMode="System"` (segue il tema chiaro/scuro di Windows) |
+| Distribuzione | Script + dipendenze | ZIP framework-dependent (`AnyCPU`), `.NET 10 Desktop Runtime` |
+
+Mappatura opzioni principali:
+- `-s` → **Signature (WinVerifyTrust)**
+- `-b` / `-B` → **.bin MD5** / **Skip .bin MD5 (-B)**
+- `-i` / `-I` → **Inno Setup (-i)** / **Skip extract (-I)**
+- `-R` → **RAR extract (--gog)** (deselezionato = disabilitato)
+- `-f` → **All .exe (-f)**
+- `-r` → **Recursive (-r)**
+
+Lo script Bash resta il riferimento/oracle per scripting e confronti di parità.
 
 # Advanced Workflows
 

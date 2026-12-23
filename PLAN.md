@@ -52,7 +52,10 @@
   - `setup_beneath_a_steel_sky_1.0_(20270).exe` → `145 files (112.87 MiB), 145 checksums (105 SHA-1, 40 MD5)`, `Extraction successful.` (exit code `0`).
   - `setup_the_elder_scrolls_iv_oblivion_goty_1.2.0416_gog_v4_(95015).exe` → `505 files (5704.78 MiB), 505 checksums (259 SHA-1, 246 MD5)`, `Extraction successful.` (exit code `0`, 33 s).
 
-### Fase 3 — `GogCheck.Wpf` e rilascio (da fare)
-- App WPF MVVM su .NET 10 (`DataGrid`, export TXT/CSV/JSON, scansione sequenziale di default).
-- Nessun controllo runtime custom (gestito dall'apphost .NET).
-- Pubblicazione ZIP framework-dependent `AnyCPU` e sezione dedicata nel `README.md` con le differenze rispetto allo script Bash (inclusa la mappatura opzioni `-s`, `-b`/`-B`, `-i`/`-I`, `-f`, `-r`, `-R`).
+### Fase 3 — `GogCheck.Wpf` e rilascio (completata e verificata)
+- `src/GogCheck.Core`:
+  - `CancellationToken` propagato a `GogCheckRunner`, `BinChecksumVerifier` (MD5 incrementale a chunk) e `InnoSetupVerifier` / `DefaultProcessRunner` (`process.Kill(entireProcessTree: true)`).
+  - `ResultExporter` per export `TXT`, `CSV` (RFC 4180) e `JSON` (`System.Text.Json`) con test xUnit in `tests/GogCheck.Core.Tests/ResultExporterTests.cs`.
+- `src/GogCheck.Wpf`: app WPF MVVM (`net10.0-windows`, `ThemeMode="System"`, `INotifyPropertyChanged`/`RelayCommand` interni senza NuGet aggiuntivi, drag-and-drop, `DataGrid`, pannello dettagli, pulsante **Stop**, export `TXT`/`CSV`/`JSON`).
+- Nessun controllo custom del runtime .NET (gestito dall'apphost generato da `dotnet publish`).
+- Documentazione aggiornata nel `README.md` con tabella differenze e mappatura opzioni (`-s`, `-b`/`-B`, `-i`/`-I`, `-f`, `-r`, `-R`).
