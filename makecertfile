@@ -13,31 +13,23 @@ https://cacerts.digicert.com/DigiCertTrustedG4CodeSigningRSA4096SHA3842021CA1.cr
 
 # Functions: ##################################################################
 
-# Asks the user the yes-no question $1, returning 1 on "yes" and 0 on "no"
+# Asks the user the yes-no question $1, returning 0 on "yes" and 1 on "no"
 ask() {
   local reply
   read -rp "$1 (y/n) " reply
-  if [[ $reply == 'y' ]]; then
-    return 0
-  else
-    return 1
-  fi
+  case ${reply,,} in
+    y|yes) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 # Script starts below: ########################################################
 
 script_name='mk-ca-bundle.pl'
-script_url='https://raw.githubusercontent.com/curl/curl/master/scripts/mk-ca-bundle.pl'
-script_sha256sums=(
-4398394eb7b8e7879fadde3497bcc053a7cf19f53a5f2b79eac43ea2bb1e2192 # 2bc1d77 Jan  3, 2023
-7128aba721fa9219acd3212308e4d1ecf2649b5bf1edd0160eff7117fce67325 # 4fab113 Jun 29, 2024
-afcd8348c4f9b2c4a1890da6890b3eeaa0d9e2b16fd07bea7340b2e8532b0964 # 32f9130 Aug  9, 2024
-b318bdfc84bb5fc71431da61f9663ce01739536bb1b393d46315257b3300e412 # 448df98 Nov 12, 2024
-e2e3dec7889eb791e2006a155ac24326a45ac8c12c9738a5bd5d03638b2fa1e8 # eeed87f Apr  8, 2025
-1a9fbe1b4e3c2b6a6b8e23357d8a8907c2c93d67cb6b1b3c2d0f884c7f5a4e6e # 3fcddc8 Apr 29, 2025
-0c66ca4c5418e2137d20e65bd10df0b193bf9578f7e7a947e5413e198652b4bd # 4f055fe May 12, 2025
-4f9e1937ff451117dff633b03ceed63bb8550a0bca6c5c07e60c8d349b826a2d # ddcfd2d Jul 12, 2025
-)
+# Pinned to a stable cURL release so its checksum does not change upstream
+# (see https://github.com/hippie68/gogcheck/issues/13).
+script_url='https://raw.githubusercontent.com/curl/curl/curl-8_11_0/scripts/mk-ca-bundle.pl'
+script_sha256='afcd8348c4f9b2c4a1890da6890b3eeaa0d9e2b16fd07bea7340b2e8532b0964'
 script_options=(-fup 'CODE_SIGNING:TRUSTED,MUST_VERIFY_TRUST')
 
 if [[ ! $1 ]]; then
@@ -62,12 +54,14 @@ elif hash "$script_name" 2> /dev/null; then
   echo "Required script \"$script_name\" is available on this system."
 else
   echo "Required script \"$script_name\" not found. Downloading now..."
-  if ! curl --silent "$script_url" > "$script_name"; then
+  if ! curl --fail --silent --show-error --location "$script_url" -o "$script_name.tmp"; then
+    rm -f "$script_name.tmp"
     echo "Could not download the required script \"$script_name\"."
     echo 'Please download it manually or try again.'
-    echo "The URL is \"$script_url\".".
+    echo "The URL is \"$script_url\"."
     exit 1
   fi
+  mv "$script_name.tmp" "$script_name"
   echo '...done.'
   echo 'Note: The downloaded script is located in the current directory, filename'
   echo "      \"$script_name\". Remove it manually later if you don't need it anymore."
@@ -75,15 +69,22 @@ fi
 
 # Download Mozilla's certificate file and extract required certs to PEM format
 echo "Now executing the script \"$script_name\":"
-if hash "$script_name" 2> /dev/null; then
+if [[ ! -f $script_name ]] && hash "$script_name" 2> /dev/null; then
   "$script_name" "${script_options[@]}" "$output" || exit $?
 else
   if ! hash sha256sum 2> /dev/null; then
-    ask 'Program "sha256sum" not found. The script'\''s checksum cannot be verified.\nContinue anyway?' || exit 1
+    ask $'Program "sha256sum" not found. The script\'s checksum cannot be verified.\nContinue anyway?' || exit 1
   else
-    checksum=$(sha256sum "$script_name")
-    if [[ ${script_sha256sums[*]} != *${checksum%% *}* ]]; then
-      ask 'The script has an unexpected checksum. Execute it anyway?' || exit 1
+    if ! checksum=$(sha256sum "$script_name"); then
+      echo "Could not calculate the checksum of \"$script_name\"."
+      exit 1
+    fi
+    checksum=${checksum%% *}
+    if [[ $checksum != "$script_sha256" ]]; then
+      echo "Error: The script has an unexpected checksum."
+      echo "Expected: $script_sha256"
+      echo "Got:      $checksum"
+      exit 1
     fi
   fi
   perl "$script_name" "${script_options[@]}" "$output" || exit $?
@@ -96,14 +97,22 @@ echo "Script \"$script_name\" finished."
 
 # Add missing certificates
 echo 'Adding missing certificates...'
+append_tmp=$(mktemp) || exit 1
+cert_tmp=$(mktemp) || { rm -f "$append_tmp"; exit 1; }
+trap 'rm -f "$append_tmp" "$cert_tmp"' EXIT
 for cert in $additional_certs; do
   echo "  - $cert"
+  if ! curl --fail --silent --show-error --location "$cert" -o "$cert_tmp"; then
+    echo "Could not download certificate \"$cert\"."
+    exit 1
+  fi
   {
     printf "\n%s\n" "$cert"
     for ((i = 0; i < ${#cert}; i++)); do echo -n "="; done
     echo
-    curl --silent "$cert" || exit $?
-  } >> "$output"
+    cat "$cert_tmp"
+  } >> "$append_tmp"
 done
+cat "$append_tmp" >> "$output" || exit $?
 
 echo "Successfully created certfile \"$output\"."

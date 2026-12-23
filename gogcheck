@@ -3,7 +3,7 @@
 # This script tests GOG .exe and .bin files for authenticity and file integrity.
 # It can run 3 checks: digital signature verification, .bin checksum verification,
 # and Inno Setup checksum verification (testing the actual game files).
-# The goal is to ensure game files haven't been tempered with by a 3rd party.
+# The goal is to ensure game files haven't been tampered with by a 3rd party.
 #
 # The following programs are required:
 #   - osslsigncode (e.g. https://github.com/mtrojnar/osslsigncode)
@@ -46,6 +46,7 @@ subjects='
 /C=CY/L=Nicosia/O=GOG Limited/CN=GOG Limited
 /C=PL/ST=Mazowieckie/L=Warszawa/O=GOG Sp. z o.o./CN=GOG Sp. z o.o.
 /C=PL/ST=MAZOWIECKIE/L=WARSZAWA/O=GOG  sp. z o.o/CN=GOG  sp. z o.o
+/C=PL/L=WARSZAWA/O=GOG  sp. z o.o/CN=GOG  sp. z o.o
 
 /C=US/O=DigiCert/CN=DigiCert Timestamp Responder
 /C=US/O=DigiCert Inc/OU=www.digicert.com/CN=DigiCert Assured ID Code Signing CA-1
@@ -105,6 +106,7 @@ serials='
 36C2B0BD7C1B3AE7A3B3DD36CBC97568
 01FD6D30FCA3CA51A81BBC640E35032D
 A4293B6E1EDDD7A7340887AD7A4EB724
+0157F412364061E42365C330C3E777CA
 '
 
 set_colors() {
@@ -137,7 +139,7 @@ unraroption='--gog' # Enables RAR test-extracting
 usage() {
   echo "Usage: ${0//*\/} [options] [file/directory ...]
 
-Checks your GOG offline installer collection for valid digital signatures and correct checksums, making sure the files are legit and have not been tempered with.
+Checks your GOG offline installer collection for valid digital signatures and correct checksums, making sure the files are legit and have not been tampered with.
 If no files or directories are specified, the current directory will be used.
 If neither the -s, -b/-B, nor -i/-I option is used, all checks will be run.
 
@@ -217,8 +219,9 @@ if [[ $check_innosetup == true ]]; then
 fi
 [[ $unrar_directory ]] && PATH="$unrar_directory:$PATH"
 
-# Check for "md5sum" command
-if [[ $check_binaries == true ]] && ! hash md5sum &> /dev/null; then
+# Check for "md5sum" command (not needed with -B, which skips checksum calculation)
+if [[ $check_binaries == true && $disable_binchecksumcalculation != true ]] \
+  && ! hash md5sum &> /dev/null; then
   echo "The \"md5sum\" command is not available on this system. It is required to verify .bin files."
   exit 1
 fi
@@ -246,8 +249,9 @@ if [[ ${#osslsigncode_version} -eq 3 ]]; then
 else
   osslsigncode_version=${osslsigncode_version//./}
 fi
+osslsigncode_options=()
 if [[ $certfile && $osslsigncode_version -ge 201 ]]; then
-  osslsigncode_options="-CAfile $certfile -untrusted $certfile"
+  osslsigncode_options=(-CAfile "$certfile" -untrusted "$certfile")
   # Note: future versions will have changed "-untrusted" to "-TSA-CAfile", but
   # still keep the old name for compatibility.
 fi
@@ -306,9 +310,18 @@ error() { ((errorcount++)); errorfiles+="[$checkcount] $1 ($2)"$'\n'; }
 
 sigcheck() {
   echo -e "${color_check}Running signature check...${color_reset}"
-  local osslsigncode_output
-  osslsigncode_output=$("$osslsigncode_binary" verify $osslsigncode_options "$1" 2>&1)
+  local osslsigncode_output line signer_subject=""
+  osslsigncode_output=$("$osslsigncode_binary" verify "${osslsigncode_options[@]}" "$1" 2>&1)
   returncode=$?
+
+  # Only the first "Subject:" line is the signer's certificate. Checking the whole
+  # output would allow a signed description containing "O=GOG ..." to spoof GOG.
+  while read -r line; do
+    if [[ $line == Subject:* ]]; then
+      signer_subject=${line#*: }
+      break
+    fi
+  done <<< "$osslsigncode_output"
 
   # Adjust osslsigncode's output
   if [[ $compactmode != true ]]; then
@@ -343,8 +356,8 @@ sigcheck() {
     error "$1" "no digital signature found"
   elif [[ $returncode != 0 ]]; then
     error "$1" "digital signature error"
-  elif [[ $osslsigncode_version -lt 210 && $osslsigncode_output != *'/O=GOG '* ]] \
-    || [[ $osslsigncode_version -ge 210 && $osslsigncode_output != *',O=GOG '* ]]; then
+  elif [[ $osslsigncode_version -lt 210 && $signer_subject != *'/O=GOG '* ]] \
+    || [[ $osslsigncode_version -ge 210 && $signer_subject != *',O=GOG '* ]]; then
     echo -e "${color_error}Warning: digital signature not from GOG?${color_reset}"
     error "$1" "digital signature not from GOG?"
   fi
@@ -352,6 +365,7 @@ sigcheck() {
 
 bincheck() {
   echo -e "${color_check}Running binary check...${color_reset}"
+  local exe_base=${1%.[eE][xX][eE]}
   local crcstring
   crcstring=$(tac "$1" | grep -a -m 1 -i -o '[[:alnum:]]*#GOGCRCSTRING')
   debugmessage "Raw GOGCRCSTRING: $crcstring"
@@ -359,9 +373,9 @@ bincheck() {
   # Leave if no checksums found
   if [[ $crcstring == "" ]]; then
     echo -e "No .bin file checksums found."
-    if compgen -G "${1%.exe}-*.bin" > /dev/null; then
+    if compgen -G "${exe_base}-*.bin" > /dev/null; then
       echo "However, matching .bin file(s) exist:"
-      for i in "${1%.exe}"-*.bin; do echo "  $i"; done
+      for i in "$exe_base"-*.bin; do echo "  $i"; done
       echo -e "${color_error}Without checksums, cannot verify the .bin file(s)!${color_reset}"
       error "$1" ".bin checksums missing"
     else
@@ -378,9 +392,9 @@ bincheck() {
   # Leave if installer expects 0 .bin files
   if [[ $multiplier -eq 0 ]]; then
     echo "Installer claims not to have .bin files."
-    if compgen -G "${1%.exe}-*.bin" > /dev/null; then
+    if compgen -G "${exe_base}-*.bin" > /dev/null; then
       echo -e "${color_unknown}However, matching .bin file(s) exist:${color_reset}"
-      for i in "${1%.exe}"-*.bin; do echo "  $i"; done
+      for i in "$exe_base"-*.bin; do echo "  $i"; done
       error "$1" ".bin files exist that shouldn't"
     else
       echo "No matching .bin files found."
@@ -395,16 +409,18 @@ bincheck() {
   echo -n "Found $multiplier checksum"
   if [[ $multiplier -eq 1 ]]; then echo ":"; else echo "s:"; fi
 
-  # Get the checksums
-  local checksum checksums
-  for i in $(seq 1 $multiplier); do
-    checksum=${md5hashes:(( 32 * (($i - 1)) )):32}
+  # Get the expected checksums, in .bin order
+  local -a expected_checksums=()
+  local checksum bin part
+  local -i i part_index
+  for ((i = 0; i < multiplier; i++)); do
+    checksum=${md5hashes:((32 * i)):32}
     [[ $checksum == "" ]] && checksum="[empty]                         "
     echo "$checksum"
-    checksums+="$checksum " # Add current checksum to known checksums
+    expected_checksums+=("$checksum")
   done
 
-  # Compare the checksums
+  # Compare each .bin file with the checksum for its part number
   local -i bincount=0
   if [[ $disable_binchecksumcalculation != true ]]; then
     if [[ $multiplier -eq 1 ]]; then
@@ -413,22 +429,34 @@ bincheck() {
        echo "Verifying checksums..."
     fi
   fi
-  if compgen -G "${1%.exe}-*.bin" > /dev/null; then
-    for bin in "${1%.exe}"-*.bin; do
+  if compgen -G "${exe_base}-*.bin" > /dev/null; then
+    for bin in "$exe_base"-*.bin; do
       ((bincount++))
-      if [[ $disable_binchecksumcalculation != true ]]; then
-        echo "${bin##*/}: "
-        checksum=$(md5sum "$bin")
-        checksum=${checksum%% *}
-        echo -n "$checksum: "
-        if [[ $checksums == *"$checksum"* ]]; then
-          echo -e "${color_success}OK${color_reset}"
+      part=${bin##*"$exe_base"-}
+      part=${part%.bin}
+      if [[ $part =~ ^([0-9]+)$ ]] \
+        && ((10#${BASH_REMATCH[1]} >= 1 && 10#${BASH_REMATCH[1]} <= multiplier)); then
+        part_index=$((10#${BASH_REMATCH[1]} - 1))
+        if [[ $disable_binchecksumcalculation != true ]]; then
+          echo "${bin##*/}: "
+          if ! checksum=$(md5sum "$bin"); then
+            echo -e "${color_error}Error${color_reset}"
+            error "${bin##*/}" "md5sum failed"
+            continue
+          fi
+          checksum=${checksum%% *}
+          echo -n "$checksum: "
+          if [[ -n $checksum && $checksum == "${expected_checksums[part_index]}" ]]; then
+            echo -e "${color_success}OK${color_reset}"
+          else
+            echo -e "${color_error}Error${color_reset}"
+            error "${bin##*/}" "wrong checksum"
+          fi
         else
-          echo -e "${color_error}Error${color_reset}"
-          error "${bin##*/}" "wrong checksum"
+          echo "Found .bin file: ${bin##*/}"
         fi
       else
-        echo "Found .bin file: ${bin##*/}"
+        echo -e "${color_unknown}Unexpected .bin file: ${bin##*/}${color_reset}"
       fi
     done
   fi
@@ -451,6 +479,15 @@ innocheck() {
   fi
 
   # Display archive's filesize and checksum summary
+  local exe_base=${1%.[eE][xX][eE]}
+  local list_output
+  if ! list_output=$("$innoextract_binary" --list-sizes --list-checksums --silent "$1" 2> /dev/null) \
+    || [[ -z $list_output ]]; then
+    echo -e "${color_error}innoextract reported errors while listing files.${color_reset}"
+    error "$1" "innoextract file listing"
+    return
+  fi
+  local -a array
   local -i filesize=0 filecount=0 sha1count=0 md5count=0
   while read -r -a array; do
     # 0: file size, 1: checksum type, 2: checksum, 3: file name
@@ -462,18 +499,18 @@ innocheck() {
       SHA-1) ((sha1count++));;
       MD5) ((md5count++));;
     esac
-  done < <("$innoextract_binary" --list-sizes --list-checksums --silent "$1" 2> /dev/null)
-  filesize=$((100*filesize/1024/1024))
-  echo "$filecount files (${filesize%??}.${filesize: -2} MiB)" # Floating-point hack
+  done <<< "$list_output"
+  local -i hundredths=$((100*filesize/1048576))
+  printf '%d files (%d.%02d MiB)\n' "$filecount" $((hundredths / 100)) $((hundredths % 100))
   echo "$((sha1count + md5count)) checksums ($sha1count SHA-1, $md5count MD5)"
   if [[ ! $filecount -eq $((sha1count + md5count)) ]]; then
-    echo "${color_error}Warning: Numbers of files and checksums differ.${color_reset}"
+    echo -e "${color_error}Warning: Numbers of files and checksums differ.${color_reset}"
     error "$1" "innoextract checksum info"
   fi
 
   # Detect RAR archives
-  if [[ $file_command_available && -f "${1%.exe}"-1.bin ]]; then
-    if [[ $(file "${1%.exe}"-1.bin) == *RAR* ]]; then
+  if [[ $file_command_available && -f "${exe_base}-1.bin" ]]; then
+    if [[ $(file "${exe_base}-1.bin") == *RAR* ]]; then
       echo -e "${color_unknown}RAR format detected.${color_reset} Innoextract does not know .bin contents' checksums."
       if [[ $disable_extracting != true && $unraroption != '--gog' ]]; then
         echo "RAR extraction (--gog option) is disabled."

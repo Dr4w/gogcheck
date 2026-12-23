@@ -5,6 +5,7 @@
 - [For Windows Users](#for-windows-users)
   - [Cygwin and Git Bash](#cygwin-and-git-bash)
   - [WSL](#wsl)
+- [Advanced Workflows](#advanced-workflows)
 - [Q&A](#qa)
 
 # gogcheck
@@ -139,6 +140,25 @@ sudo apt install osslsigncode innoextract unrar curl perl coreutils
 Mark the scripts as executable: `chmod +x gogcheck makecertfile`.  
 To run gogcheck from anywhere inside WSL, for example put it in `/usr/local/bin`: `cp gogcheck /usr/local/bin`.  
 When editing the scripts from within Windows, make sure the editor you are using is respecting the Unix/Linux "LF" newline character format. On a recent, fully updated Windows 10/11 build, notepad.exe can be used. To instead edit the scripts from within WSL, use a Linux editor (for example nano: `nano gogcheck`; save with Ctrl-x).  
+
+# Advanced Workflows
+
+If you have a very large collection of installers, running gogcheck on every file sequentially can take days. Two ways to speed things up:
+
+### Quick Security Audit
+If you only want to verify that the `.exe` digital signatures are valid (e.g. after downloading from a third-party mirror), run only the signature check:
+```bash
+./gogcheck -s -c /path/to/installers/*
+```
+This skips `.bin` checksum verification and test-extracting completely. *Note: this does not detect bit-rot in the `.bin` data archives; a full scan is still required for long-term archival verification.*
+
+### Multi-Threaded Scanning (Parallel Execution)
+For a full deep scan, you can run multiple checks in parallel on multi-core systems:
+```bash
+find /path/to/installers -maxdepth 1 -type f -iname 'setup_*.exe' -print0 \
+  | xargs -0 -r -P 8 -n 1 ./gogcheck -c
+```
+Adjust `-P` to the number of concurrent checks you want. *(Warning: only use parallel execution on SSDs; on mechanical HDDs it will cause severe disk thrashing. `xargs` returns 123 if any check fails.)*
 
 # Q&A
 What does it mean if sigcheck's output goes green?
