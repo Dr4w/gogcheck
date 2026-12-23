@@ -1,22 +1,85 @@
-# Table of Contents
-- [The Script "gogcheck"](#gogcheck)
+# GogCheck
+
+A **Windows (.NET 10) desktop application** (`GogCheck.Wpf`) and reusable library (`GogCheck.Core`) for verifying GOG offline installer collections — checking native digital signatures, `.bin` MD5 checksums, and optional Inno Setup / RAR archive integrity — alongside the original cross-platform Bash script (`gogcheck`) kept as a reference oracle.
+
+## Table of Contents
+- [GogCheck.Wpf (Windows Desktop App)](#gogcheckwpf-windows-desktop-app)
+  - [Requirements](#requirements)
+  - [Features & Options](#features--options)
+  - [Differences vs. the Bash Script](#differences-vs-the-bash-script)
+  - [Building & Testing from Source](#building--testing-from-source)
+- [Original Bash Script (`gogcheck`)](#original-bash-script-gogcheck)
+  - [Usage & Options](#usage--options)
   - [Modify Script Variables](#modify-script-variables)
-- [The Script "makecertfile"](#makecertfile)
-- [For Windows Users](#for-windows-users)
-  - [Cygwin and Git Bash](#cygwin-and-git-bash)
-  - [WSL](#wsl)
-- [GogCheck.Wpf — differenze rispetto allo script](#gogcheckwpf--differenze-rispetto-allo-script)
-- [Advanced Workflows](#advanced-workflows)
+  - [`makecertfile`](#makecertfile)
+  - [Running the Bash Script on Windows](#running-the-bash-script-on-windows)
+  - [Advanced Workflows](#advanced-workflows)
 - [Q&A](#qa)
 
-# gogcheck
+---
 
-Bash script for the purpose of scanning your GOG offline installer collection for valid digital signatures and correct checksums, making sure your downloads have not been modified by someone else.
+## GogCheck.Wpf (Windows Desktop App)
 
+Download the latest framework-dependent ZIP from the [**Releases**](https://github.com/Dr4w/gogcheck/releases) page, extract it, and launch `GogCheck.Wpf.exe`.
+
+### Requirements
+- **Windows 10/11**
+- **[.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)**
+- **Optional external tools** (configured in the UI or available in `PATH`):
+  - [`innoextract.exe`](https://github.com/dscharrer/innoextract) (for Inno Setup checks `-i` / `-I`)
+  - [`unrar.exe`](https://www.rarlab.com/rar_add.htm) (to let `innoextract` test RAR archives)
+
+### Features & Options
+- **Native signature verification** via Windows `WinVerifyTrust` (`wintrust.dll` + `crypt32.dll`), fail-closed, with no `osslsigncode` or CA bundle required.
+- **Drag-and-drop** support for individual `.exe` files or folders.
+- **Immediate cancellation** via the **Stop** button (`CancellationToken` propagated through 1 MiB chunked MD5 reads and `process.Kill(entireProcessTree: true)` on `innoextract.exe`).
+- **Results `DataGrid`**, detailed inspection panel, and export to **`TXT`**, **`CSV`** (RFC 4180), and **`JSON`**.
+- **System theme support** (`ThemeMode="System"`, following Windows Light/Dark mode).
+
+Mapping to the original CLI flags:
+- `-s` → **Signature (WinVerifyTrust)**
+- `-b` / `-B` → **.bin MD5** / **Skip .bin MD5 (-B)**
+- `-i` / `-I` → **Inno Setup (-i)** / **Skip extract (-I)**
+- `-R` → **RAR extract (`--gog`)** (unchecked = disabled)
+- `-f` → **All `.exe` (-f)**
+- `-r` → **Recursive (-r)**
+
+### Differences vs. the Bash Script
+
+| Aspect | `GogCheck.Wpf` / `GogCheck.Core` | Bash script (`gogcheck`) |
+| --- | --- | --- |
+| Signature check | **Native Windows `WinVerifyTrust`** (`wintrust.dll` + `crypt32.dll`), fail-closed, no CA bundle | `osslsigncode` + `certfile` / `makecertfile` |
+| Signer identity | X.500 `O=` (`2.5.4.10`) parsing with normalized exact match (`GOG Sp. z o.o.`, `GOG sp. z o.o`, `GOG Limited`) | First `Subject:` line |
+| Shell / Dependencies | No POSIX shell; only optional `innoextract.exe` / `unrar.exe` for Inno/RAR checks | Git Bash / Cygwin / WSL + `tac`, `md5sum`, `file`, `curl`, `perl` |
+| Execution order | Sequential by default (`MaxDegreeOfParallelism = 1`) | Sequential (`sort -z`) |
+| Cancellation | **Stop** button (`CancellationToken` → MD5 + kills `innoextract`) | `Ctrl+C` (`SIGINT`) |
+| Output | `DataGrid` + details panel + `TXT` / `CSV` / `JSON` export | ANSI terminal text, `-c` / `-1` / `-S` |
+| Theme | `ThemeMode="System"` (Windows Light/Dark) | Terminal |
+| Distribution | Framework-dependent ZIP (`AnyCPU`), `.NET 10 Desktop Runtime` | Script + external dependencies |
+
+### Building & Testing from Source
+
+```powershell
+# Run the unit test suite (GogCheck.Core.Tests)
+dotnet test GogCheck.sln --nologo
+
+# Build the solution in Release mode
+dotnet build GogCheck.sln -c Release --nologo
+
+# Publish the framework-dependent WPF app
+dotnet publish src/GogCheck.Wpf/GogCheck.Wpf.csproj -c Release -o publish/GogCheck.Wpf --no-self-contained --nologo
+```
+
+---
+
+## Original Bash Script (`gogcheck`)
+
+The original Bash script (`gogcheck` and `makecertfile`) is kept in the repository as a reference oracle for scripting and parity testing.
+
+### Usage & Options
 Usage: `gogcheck [options] [file/directory ...]`  
-The script accepts multiple .exe files and directories as arguments. If no files or directories are specified, the current directory will be used. If neither the -s, -b/-B, nor -i/-I option is used, all checks will be run.
+Accepts multiple `.exe` files and directories as arguments. If no files or directories are specified, the current directory is used. If neither `-s`, `-b`/`-B`, nor `-i`/`-I` is specified, all checks are run.
 
-Options:
 ```
   -b  Enable bin files check
   -B  Same as -b, but disable checksum calculation
@@ -35,164 +98,65 @@ Options:
   --  Anything following this is considered a file/directory
 ```
 
-The script consists of 3 functions, which run in this order:
-1. sigcheck: checks .exe files for valid digital signatures
-2. bincheck: checks if .bin files' checksums (which the .exe contains) are valid (only means something if sigcheck succeeds)
-3. innocheck: test-extracts game files from both .exe and .bin files and verifies their checksums (sometimes which the .exe contains)
-
-Sample output:
-```
-$ gogcheck setup_a_corrupted_game.exe 
-[1] setup_a_corrupted_game.exe
-Running signature check...
-Current PE checksum   : 0E22C4AF
-Calculated PE checksum: 0E22C4DF    MISMATCH!!!
-Signature Index: 0  (Primary Signature)
-Message digest algorithm  : SHA1
-Current message digest    : C421540390F3ACE7D031A4D54F0E5CA539D866AD
-Calculated message digest : EEF389073A91EE3470FCC7B5EE0CCDFF7A54BD22    MISMATCH!!!
-Signature verification: failed
-Number of verified signatures: 1
-Failed
-Running bin check...
-Exe file claims not to have bin files.
-No matching bin files found.
-Running innoextract check...
-117 files (404.23 MiB)
-117 checksums (105 SHA-1, 12 MD5)
-Test-extracting files...
-Extraction successful.
-
-1 file checked, 1 error
-
-Files that produced errors:
-[1] setup_a_corrupted_game.exe (digital signature)
-```
-
-Sample output (compact mode):
-```
-$ gogcheck -1
-[1] ./setup_a_corrupted_game.exe Error
-[2] ./setup_ftl_advanced_edition_1.6.13b_(36400).exe OK
-[3] ./setup_terraria_v1.4.1.2_(42619).exe OK
-[4] ./setup_the_witcher_adventure_game_1.2.5a_(12082).exe OK
-
-4 files checked, 1 error
-
-Files that produced errors:
-[1] ./setup_a_corrupted_game.exe (digital signature)
-```
+The script runs 3 functions in order:
+1. `sigcheck`: checks `.exe` files for valid digital signatures.
+2. `bincheck`: checks if `.bin` files' checksums (embedded in the `.exe`) are valid.
+3. `innocheck`: test-extracts game files from both `.exe` and `.bin` files and verifies their checksums.
 
 Required programs:
 - [osslsigncode](https://github.com/mtrojnar/osslsigncode)
 - [innoextract](https://github.com/dscharrer/innoextract) (at least version 1.5 for RAR support)
 
 Optional:
-- [unrar](https://www.rarlab.com/rar_add.htm) to let innoextract test RAR archives
+- [unrar](https://www.rarlab.com/rar_add.htm) to let `innoextract` test RAR archives
 
-## Modify Script Variables
-To optionally specify a Certificate Authority (CA) file (also see [makecertfile](#makecertfile)) or to override default program names, edit the script's "USER VARIABLES" section or pass them as command line prefixes:
+### Modify Script Variables
+To specify a Certificate Authority (CA) file (see [`makecertfile`](#makecertfile)) or override default program names, edit the `USER VARIABLES` section or pass them as command-line prefixes:
 
-    certfile=/etc/ssl/certs/ca-certificates.crt osslsigncode_binary=/usr/local/bin/osslsc_2.7 innoextract_binary=inno_1.9 unrar_directory=~/bin gogcheck ...
-
----
-gogcheck may still have bugs. Please report issues at https://github.com/hippie68/gogcheck/issues. Any feedback is very welcome!
-
-# makecertfile
-
-Sometimes new GOG installers may be signed by new certificates that aren't included in the provided (or automatically used) certificate authorities file, causing the following error in osslsigncode/sigcheck:
-
+```bash
+certfile=/etc/ssl/certs/ca-certificates.crt osslsigncode_binary=/usr/local/bin/osslsc_2.7 innoextract_binary=inno_1.9 unrar_directory=~/bin gogcheck ...
 ```
-Error: unable to get local issuer certificate
-PKCS7_verify error
-...
+
+### `makecertfile`
+New GOG installers may be signed by certificates missing from your local CA bundle, causing `unable to get local issuer certificate` / `PKCS7_verify error` in `osslsigncode`.  
+`makecertfile` downloads Mozilla's certificate list and runs `mk-ca-bundle.pl` from the cURL GitHub repository to generate an updated CA bundle:
+
+```bash
+makecertfile OUTPUT_FILENAME
 ```
-The optional "makecertfile" script can be used to create an up-to-date certificate file.  
-The script downloads files from external servers: Mozilla's certificate list and additional certificates whose URLs can be added to the script (separated by newlines).  
-Be aware the script downloads and executes the third party script "mk-ca-bundle.pl" from the cURL GitHub repository.
 
-Usage: `makecertfile OUTPUT_FILENAME`  
-The script will generate a new certificate file named "OUTPUT_FILENAME".  
-See [Modify Script Variables](#modify-script-variables) for how to make gogcheck aware of the newly-generated file.
+Required: [cURL](https://github.com/curl/curl), [Perl](https://github.com/Perl/perl5). Optional: `sha256sum` to verify `mk-ca-bundle.pl`'s integrity.
 
-Required programs:
-- [cURL](https://github.com/curl/curl)
-- [Perl](https://github.com/Perl/perl5)
+### Running the Bash Script on Windows
+The Bash script works with [Cygwin](https://www.cygwin.com), [Git Bash](https://gitforwindows.org), or [WSL](https://docs.microsoft.com/en-us/windows/wsl):
 
-Optional:
-- [sha256sum](https://www.gnu.org/software/coreutils) to let makecertfile verify mk-ca-bundle.pl's integrity
-
-# For Windows Users
-
-The script is confirmed to work with either of the following setups:
-
-- [Cygwin](https://www.cygwin.com)
-- [Git Bash](https://gitforwindows.org)
-- [Windows Subsystem for Linux](https://docs.microsoft.com/en-us/windows/wsl) (WSL) on Windows 10/11
-
-## Cygwin and Git Bash
-You can use the required programs' Windows versions (.exe files). Note that curl.exe is already included in Windows 10/11.
-
-## WSL
-You can install the required programs' Linux versions in WSL like this:
-```
+```bash
 sudo apt install osslsigncode innoextract unrar curl perl coreutils
+chmod +x gogcheck makecertfile
 ```
-Mark the scripts as executable: `chmod +x gogcheck makecertfile`.  
-To run gogcheck from anywhere inside WSL, for example put it in `/usr/local/bin`: `cp gogcheck /usr/local/bin`.  
-When editing the scripts from within Windows, make sure the editor you are using is respecting the Unix/Linux "LF" newline character format. On a recent, fully updated Windows 10/11 build, notepad.exe can be used. To instead edit the scripts from within WSL, use a Linux editor (for example nano: `nano gogcheck`; save with Ctrl-x).  
 
-# GogCheck.Wpf — differenze rispetto allo script
+### Advanced Workflows
 
-A Windows desktop app (`src/GogCheck.Wpf`) and reusable library (`src/GogCheck.Core`) built on **.NET 10** are available alongside the Bash script.
-
-**Requirements:** Windows 10/11 + [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (updated via Windows Update). Optional: `innoextract.exe` for Inno Setup checks and `unrar.exe`/`unar.exe` for RAR archive test-extraction.
-
-| Aspetto | Script Bash (`gogcheck`) | `GogCheck.Wpf` / `GogCheck.Core` |
-| --- | --- | --- |
-| Verifica firma | `osslsigncode` + `certfile` / `makecertfile` | **`WinVerifyTrust` nativo Windows** (`wintrust.dll` + `crypt32.dll`), fail-closed, nessun bundle CA |
-| Identità firmatario | Prima riga `Subject:` | Parsing X.500 `O=` (`2.5.4.10`) con confronto esatto normalizzato (`GOG Sp. z o.o.`, `GOG sp. z o.o`, `GOG Limited`) |
-| Shell / Dipendenze | Git Bash / Cygwin / WSL + `tac`, `md5sum`, `file`, `curl`, `perl` | Nessuna shell POSIX; solo `innoextract.exe` (e opzionale `unrar.exe`) per i controlli Inno/RAR |
-| Ordine | Sequenziale (`sort -z`) | Sequenziale di default (`MaxDegreeOfParallelism = 1`) |
-| Annullamento | `Ctrl+C` (`SIGINT`) | Pulsante **Stop** (`CancellationToken` propagato a MD5 e `Kill` del processo `innoextract`) |
-| Output | Testo ANSI, `-c` / `-1` / `-S` | `DataGrid` + pannello dettagli + export `TXT` / `CSV` / `JSON` |
-| Tema | Terminale | `ThemeMode="System"` (segue il tema chiaro/scuro di Windows) |
-| Distribuzione | Script + dipendenze | ZIP framework-dependent (`AnyCPU`), `.NET 10 Desktop Runtime` |
-
-Mappatura opzioni principali:
-- `-s` → **Signature (WinVerifyTrust)**
-- `-b` / `-B` → **.bin MD5** / **Skip .bin MD5 (-B)**
-- `-i` / `-I` → **Inno Setup (-i)** / **Skip extract (-I)**
-- `-R` → **RAR extract (--gog)** (deselezionato = disabilitato)
-- `-f` → **All .exe (-f)**
-- `-r` → **Recursive (-r)**
-
-Lo script Bash resta il riferimento/oracle per scripting e confronti di parità.
-
-# Advanced Workflows
-
-If you have a very large collection of installers, running gogcheck on every file sequentially can take days. Two ways to speed things up:
-
-### Quick Security Audit
-If you only want to verify that the `.exe` digital signatures are valid (e.g. after downloading from a third-party mirror), run only the signature check:
+**Quick Security Audit** (signatures only, skips `.bin` checksums and extraction):
 ```bash
 ./gogcheck -s -c /path/to/installers/*
 ```
-This skips `.bin` checksum verification and test-extracting completely. *Note: this does not detect bit-rot in the `.bin` data archives; a full scan is still required for long-term archival verification.*
 
-### Multi-Threaded Scanning (Parallel Execution)
-For a full deep scan, you can run multiple checks in parallel on multi-core systems:
+**Multi-Threaded Scanning** (recommended on SSDs only):
 ```bash
 find /path/to/installers -maxdepth 1 -type f -iname 'setup_*.exe' -print0 \
   | xargs -0 -r -P 8 -n 1 ./gogcheck -c
 ```
-Adjust `-P` to the number of concurrent checks you want. *(Warning: only use parallel execution on SSDs; on mechanical HDDs it will cause severe disk thrashing. `xargs` returns 123 if any check fails.)*
 
-# Q&A
-What does it mean if sigcheck's output goes green?
+---
 
-- It means the string that went green is known to the script. The latter which contains a section in which you can put known-legit strings found in your purchased games. This pre-made string collection is not complete. However, as this optional feature is just there for visual convenience, to quickly spot both known and new strings, it does not affect osslsigncode's functionality.
+## Q&A
 
-Is RAR support required?
+**What does it mean if `sigcheck`'s output goes green?**  
+It means the string is known to the Bash script's pre-made list of known-legit strings. It is purely for visual convenience and does not affect `osslsigncode`'s verification result.
 
-- As innoextract does not know checksums for files stored inside RAR bin files (as opposed to Inno Setup bin files), the verification chain "valid .exe digital signature -> verified .bin checksums -> verified .bin archive contents" is broken at the final stage. You can still let innoextract use unrar/unar to check for regular CRC errors.
+**Is RAR support required?**  
+Because `innoextract` does not know checksums for files stored inside RAR `.bin` files (unlike Inno Setup `.bin` files), the full verification chain breaks at the final stage. You can still let `innoextract` use `unrar`/`unar` to check for regular CRC errors.
+
+---
+Upstream Bash script: [hippie68/gogcheck](https://github.com/hippie68/gogcheck)
