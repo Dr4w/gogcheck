@@ -4,13 +4,16 @@ public sealed class GogCheckRunner
 {
     private readonly ISignatureVerifier _signatureVerifier;
     private readonly IBinChecksumVerifier _binChecksumVerifier;
+    private readonly IInnoSetupVerifier _innoSetupVerifier;
 
     public GogCheckRunner(
         ISignatureVerifier? signatureVerifier = null,
-        IBinChecksumVerifier? binChecksumVerifier = null)
+        IBinChecksumVerifier? binChecksumVerifier = null,
+        IInnoSetupVerifier? innoSetupVerifier = null)
     {
         _signatureVerifier = signatureVerifier ?? new WinVerifyTrustVerifier();
         _binChecksumVerifier = binChecksumVerifier ?? new BinChecksumVerifier();
+        _innoSetupVerifier = innoSetupVerifier ?? new InnoSetupVerifier();
     }
 
     public FileCheckResult CheckFile(string filePath, ScanOptions options)
@@ -26,11 +29,16 @@ public sealed class GogCheckRunner
             ? _binChecksumVerifier.Verify(filePath, options.DisableBinChecksumCalculation)
             : null;
 
+        InnoCheckResult? inno = options.CheckInnoSetup
+            ? _innoSetupVerifier.Verify(filePath, options)
+            : null;
+
         return new FileCheckResult
         {
             FilePath = filePath,
             Signature = sig,
-            Binaries = bin
+            Binaries = bin,
+            InnoSetup = inno
         };
     }
 

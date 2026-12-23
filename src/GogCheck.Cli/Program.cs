@@ -1,16 +1,23 @@
+using System.Globalization;
 using GogCheck.Core;
 
 var checkSignatures = false;
 var checkBinaries = false;
 var disableBinChecksum = false;
+var checkInnoSetup = false;
+var disableInnoExtracting = false;
+var enableRarExtraction = true;
+string? innoExtractPath = null;
+string? unrarDirectory = null;
 var allExecutables = false;
 var recursive = false;
 var compact = false;
 var inputs = new List<string>();
 var endOfOptions = false;
 
-foreach (var arg in args)
+for (var i = 0; i < args.Length; i++)
 {
+    var arg = args[i];
     if (!endOfOptions && arg == "--")
     {
         endOfOptions = true;
@@ -23,6 +30,18 @@ foreach (var arg in args)
         return 0;
     }
 
+    if (!endOfOptions && arg == "--innoextract" && i + 1 < args.Length)
+    {
+        innoExtractPath = args[++i];
+        continue;
+    }
+
+    if (!endOfOptions && arg == "--unrar-dir" && i + 1 < args.Length)
+    {
+        unrarDirectory = args[++i];
+        continue;
+    }
+
     if (!endOfOptions && arg.StartsWith('-') && arg.Length > 1)
     {
         foreach (var ch in arg[1..])
@@ -32,6 +51,9 @@ foreach (var arg in args)
                 case 's': checkSignatures = true; break;
                 case 'b': checkBinaries = true; break;
                 case 'B': checkBinaries = true; disableBinChecksum = true; break;
+                case 'i': checkInnoSetup = true; break;
+                case 'I': checkInnoSetup = true; disableInnoExtracting = true; break;
+                case 'R': enableRarExtraction = false; break;
                 case 'f':
                 case 'F': allExecutables = true; break;
                 case 'r': recursive = true; break;
@@ -55,10 +77,11 @@ if (inputs.Count == 0)
     inputs.Add(".");
 }
 
-if (!checkSignatures && !checkBinaries)
+if (!checkSignatures && !checkBinaries && !checkInnoSetup)
 {
     checkSignatures = true;
     checkBinaries = true;
+    checkInnoSetup = true;
 }
 
 var options = new ScanOptions
@@ -66,6 +89,11 @@ var options = new ScanOptions
     CheckSignatures = checkSignatures,
     CheckBinaries = checkBinaries,
     DisableBinChecksumCalculation = disableBinChecksum,
+    CheckInnoSetup = checkInnoSetup,
+    DisableInnoExtracting = disableInnoExtracting,
+    EnableRarExtraction = enableRarExtraction,
+    InnoExtractPath = innoExtractPath,
+    UnrarDirectory = unrarDirectory,
     AllExecutables = allExecutables,
     Recursive = recursive,
     MaxDegreeOfParallelism = 1
@@ -73,6 +101,7 @@ var options = new ScanOptions
 
 var runner = new GogCheckRunner();
 var errors = new List<string>();
+var rarFiles = new List<string>();
 
 var result = runner.Scan(inputs, options, (index, fileResult) =>
 {
@@ -128,7 +157,39 @@ var result = runner.Scan(inputs, options, (index, fileResult) =>
             }
         }
 
+        if (fileResult.InnoSetup is { } inno)
+        {
+            Console.WriteLine($"  InnoSetup: {inno.Status}");
+            if (inno.Summary is { } s)
+            {
+                var mib = (s.TotalBytes / 1048576.0).ToString("F2", CultureInfo.InvariantCulture);
+                Console.WriteLine($"    {s.FileCount} files ({mib} MiB), {s.ChecksumCount} checksums ({s.Sha1Count} SHA-1, {s.Md5Count} MD5)");
+            }
+
+            if (inno.IsRarArchive)
+            {
+                Console.WriteLine(inno.RarExtractionEnabled
+                    ? "    RAR format detected (RAR extraction enabled)."
+                    : "    RAR format detected (RAR extraction disabled).");
+            }
+
+            if (inno.ExtractionAttempted && inno.IsOk)
+            {
+                Console.WriteLine("    Extraction successful.");
+            }
+
+            if (inno.ErrorMessage is not null)
+            {
+                Console.WriteLine($"    Inno error: {inno.ErrorMessage}");
+            }
+        }
+
         Console.WriteLine();
+    }
+
+    if (fileResult.InnoSetup?.IsRarArchive == true)
+    {
+        rarFiles.Add(fileResult.FilePath);
     }
 
     if (!fileResult.IsOk)
@@ -153,6 +214,16 @@ if (compact)
 
 Console.WriteLine($"{result.CheckedCount} {(result.CheckedCount == 1 ? "file" : "files")} checked, {result.ErrorCount} {(result.ErrorCount == 1 ? "error" : "errors")}");
 
+if (rarFiles.Count > 0)
+{
+    Console.WriteLine();
+    Console.WriteLine(enableRarExtraction ? "Files with RAR archive .bin files:" : "Files with (untested) RAR archive .bin files:");
+    foreach (var rf in rarFiles)
+    {
+        Console.WriteLine(rf);
+    }
+}
+
 if (errors.Count > 0)
 {
     Console.WriteLine();
@@ -170,18 +241,23 @@ static void PrintUsage()
     Console.WriteLine("""
         Usage: GogCheck.Cli [options] [file/directory ...]
 
-        Phase 1 CLI runner for GogCheck.Core (WinVerifyTrust + .bin MD5 check).
+        CLI runner for GogCheck.Core (WinVerifyTrust + .bin MD5 + innoextract).
         If no files or directories are specified, the current directory is used.
-        If neither -s nor -b/-B is specified, both checks are run.
+        If neither -s, -b/-B, nor -i/-I is specified, all three checks are run.
 
         Options:
-          -s      Enable digital signature check (WinVerifyTrust, fail-closed, exact GOG O= check)
-          -b      Enable .bin MD5 checksum check
-          -B      Same as -b, but skip MD5 calculation
-          -f      Check all .exe files (not just setup_*.exe and patch_*.exe)
-          -r      Traverse directories recursively
-          -c, -1  Compact output
-          -h      Display this help
-          --      Treat all remaining arguments as files/directories
+          -s                 Enable digital signature check (WinVerifyTrust, fail-closed, exact GOG O= check)
+          -b                 Enable .bin MD5 checksum check
+          -B                 Same as -b, but skip MD5 calculation
+          -i                 Enable Inno Setup check (innoextract)
+          -I                 Same as -i, but skip test-extracting
+          -R                 Disable RAR test-extracting (--gog)
+          --innoextract PATH Path to innoextract executable
+          --unrar-dir PATH   Directory containing unrar/unar executable
+          -f                 Check all .exe files (not just setup_*.exe and patch_*.exe)
+          -r                 Traverse directories recursively
+          -c, -1             Compact output
+          -h                 Display this help
+          --                 Treat all remaining arguments as files/directories
         """);
 }

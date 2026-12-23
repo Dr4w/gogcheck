@@ -43,10 +43,14 @@
   - `tests/GogCheck.Core.Tests`: test xUnit inclusi i casi di regressione di `a203355` (issue #21 anti-spoofing, mappatura per numero parte `.bin`, `.EXE` maiuscolo, `-B`, errori lettura MD5, chunk boundary `#GOGCRCSTRING`, classificazione fail-closed offline).
 - Fuori ambito in Fase 1: WPF e `innoextract`.
 
-### Fase 2 — `innoextract` / RAR opzionale (da fare)
-- Integrazione di `innoextract.exe` per probe, listing size/checksum e test-extract.
-- Rilevamento archivi RAR senza dipendere dal comando `file`, supporto opzionale a `unrar.exe`.
-- Test xUnit sui parser output di `innoextract`.
+### Fase 2 — `innoextract` / RAR opzionale (completata e verificata)
+- `src/GogCheck.Core/RarDetector.cs`: rilevamento RAR4/RAR5 tramite magic bytes senza dipendere dal comando `file`.
+- `src/GogCheck.Core/InnoSetupVerifier.cs`: probe (`--info`), listing (`--list-sizes --list-checksums --silent`), parsing checksum `SHA-1`/`MD5`, fail su stdout vuoto o conteggi discordanti (parità con `a203355`), test-extract opzionale (`--test`, con `--gog` solo se `unrar`/`unar` presente e abilitato), `unrarDirectory` iniettato nel solo `PATH` del processo figlio.
+- `src/GogCheck.Core/GogCheckRunner.cs` e `src/GogCheck.Cli/Program.cs`: aggiunte opzioni `-i`, `-I`, `-R`, `--innoextract PATH`, `--unrar-dir PATH` (se non viene passato alcun flag di controllo, la CLI esegue tutti e 3 i controlli).
+- `tests/GogCheck.Core.Tests/InnoSetupVerifierTests.cs`: **70/70 test xUnit superati** (`0 avvisi, 0 errori`).
+- Smoke test reali con `innoextract 1.9`:
+  - `setup_beneath_a_steel_sky_1.0_(20270).exe` → `145 files (112.87 MiB), 145 checksums (105 SHA-1, 40 MD5)`, `Extraction successful.` (exit code `0`).
+  - `setup_the_elder_scrolls_iv_oblivion_goty_1.2.0416_gog_v4_(95015).exe` → `505 files (5704.78 MiB), 505 checksums (259 SHA-1, 246 MD5)`, `Extraction successful.` (exit code `0`, 33 s).
 
 ### Fase 3 — `GogCheck.Wpf` e rilascio (da fare)
 - App WPF MVVM su .NET 10 (`DataGrid`, export TXT/CSV/JSON, scansione sequenziale di default).

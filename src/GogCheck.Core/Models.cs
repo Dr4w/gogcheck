@@ -5,6 +5,11 @@ public sealed record ScanOptions
     public bool CheckSignatures { get; init; } = true;
     public bool CheckBinaries { get; init; } = true;
     public bool DisableBinChecksumCalculation { get; init; }
+    public bool CheckInnoSetup { get; init; }
+    public bool DisableInnoExtracting { get; init; }
+    public bool EnableRarExtraction { get; init; } = true;
+    public string? InnoExtractPath { get; init; }
+    public string? UnrarDirectory { get; init; }
     public bool AllExecutables { get; init; }
     public bool Recursive { get; init; }
     public int MaxDegreeOfParallelism { get; init; } = 1;
@@ -86,15 +91,48 @@ public sealed record BinCheckResult
     public bool IsOk => Status == BinCheckStatus.Ok;
 }
 
+public enum InnoCheckStatus
+{
+    Ok,
+    ToolNotFound,
+    ProbeFailed,
+    ListFailed,
+    ChecksumCountMismatch,
+    ExtractionFailed
+}
+
+public sealed record InnoListSummary
+{
+    public int FileCount { get; init; }
+    public long TotalBytes { get; init; }
+    public int Sha1Count { get; init; }
+    public int Md5Count { get; init; }
+    public int ChecksumCount => Sha1Count + Md5Count;
+}
+
+public sealed record InnoCheckResult
+{
+    public required InnoCheckStatus Status { get; init; }
+    public InnoListSummary? Summary { get; init; }
+    public bool IsRarArchive { get; init; }
+    public bool ExtractionAttempted { get; init; }
+    public bool RarExtractionEnabled { get; init; }
+    public string? ErrorMessage { get; init; }
+
+    public bool IsOk => Status == InnoCheckStatus.Ok;
+}
+
 public sealed record FileCheckResult
 {
     public required string FilePath { get; init; }
     public SignatureCheckResult? Signature { get; init; }
     public BinCheckResult? Binaries { get; init; }
+    public InnoCheckResult? InnoSetup { get; init; }
 
     public bool IsOk =>
         (Signature is null || Signature.IsOk) &&
-        (Binaries is null || Binaries.IsOk);
+        (Binaries is null || Binaries.IsOk) &&
+        (InnoSetup is null || InnoSetup.IsOk);
 
     public IReadOnlyList<string> ErrorReasons
     {
@@ -145,6 +183,19 @@ public sealed record FileCheckResult
                         reasons.Add("malformed .bin checksum data");
                         break;
                 }
+            }
+
+            if (InnoSetup is not null && !InnoSetup.IsOk)
+            {
+                reasons.Add(InnoSetup.Status switch
+                {
+                    InnoCheckStatus.ToolNotFound => "innoextract binary not found",
+                    InnoCheckStatus.ProbeFailed => "innoextract file probing",
+                    InnoCheckStatus.ListFailed => "innoextract file listing",
+                    InnoCheckStatus.ChecksumCountMismatch => "innoextract checksum info",
+                    InnoCheckStatus.ExtractionFailed => "innoextract extraction",
+                    _ => InnoSetup.ErrorMessage ?? "innoextract error"
+                });
             }
 
             return reasons;
