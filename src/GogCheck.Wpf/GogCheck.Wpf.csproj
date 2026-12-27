@@ -9,7 +9,14 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <AssemblyName>GogCheck.Wpf</AssemblyName>
     <RootNamespace>GogCheck.Wpf</RootNamespace>
+    <AssemblyTitle>GOGCheck</AssemblyTitle>
+    <Product>GOGCheck</Product>
+    <ApplicationIcon>Assets\gogcheck.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\gogcheck.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\GogCheck.Core\GogCheck.Core.csproj" />
