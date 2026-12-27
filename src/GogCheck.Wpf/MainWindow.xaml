@@ -42,10 +42,30 @@
 
             <TextBlock Grid.Column="0" Text="Target:" VerticalAlignment="Center" Margin="0,0,8,0" />
             <TextBox Grid.Column="1" Text="{Binding TargetPath, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" Margin="0,0,8,0" />
-            <Button Grid.Column="2" Content="Files..." Command="{Binding BrowseFilesCommand}" Padding="10,4" Margin="0,0,6,0" />
-            <Button Grid.Column="3" Content="Folder..." Command="{Binding BrowseFolderCommand}" Padding="10,4" Margin="0,0,10,0" />
-            <Button Grid.Column="4" Content="Scan" Command="{Binding ScanCommand}" Padding="16,4" Margin="0,0,6,0" IsDefault="True" />
-            <Button Grid.Column="5" Content="Stop" Command="{Binding StopCommand}" Padding="12,4" />
+            <Button Grid.Column="2" Command="{Binding BrowseFilesCommand}" Padding="10,4" Margin="0,0,6,0">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8A5;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Files" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="3" Command="{Binding BrowseFolderCommand}" Padding="10,4" Margin="0,0,10,0">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE8B7;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Folder" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="4" Command="{Binding ScanCommand}" Padding="16,4" Margin="0,0,6,0" IsDefault="True">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Scan" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="5" Command="{Binding StopCommand}" Padding="12,4">
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="&#xE71A;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="Stop" VerticalAlignment="Center" />
+                </StackPanel>
+            </Button>
         </Grid>
 
         <!-- Row 1: Check options grouped visually into 4 logical columns -->
@@ -205,7 +225,7 @@
                     <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="2*" MinWidth="90" />
                     <DataGridTextColumn Header="Signature" Binding="{Binding SignatureText}" Width="140" MinWidth="85" />
                     <DataGridTextColumn Header="Organization" Binding="{Binding Organization}" Width="*" MinWidth="105" />
-                    <DataGridTextColumn Header="Timestamp" Binding="{Binding TimestampText}" Width="155" MinWidth="92" />
+                    <DataGridTextColumn Header="Timestamp" Binding="{Binding TimestampText}" Width="Auto" MinWidth="170" />
                     <DataGridTextColumn Header=".bin" Binding="{Binding BinariesText}" Width="120" MinWidth="56" />
                     <DataGridTextColumn Header="Inno" Binding="{Binding InnoSetupText}" Width="110" MinWidth="56" />
                     <DataGridTextColumn Header="Errors" Binding="{Binding ErrorsText}" Width="1.5*" MinWidth="72" />
