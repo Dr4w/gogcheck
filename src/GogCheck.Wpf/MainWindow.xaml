@@ -9,7 +9,8 @@
         MinHeight="520"
         AllowDrop="True"
         DragOver="Window_DragOver"
-        Drop="Window_Drop">
+        Drop="Window_Drop"
+        Closing="Window_Closing">
     <Window.DataContext>
         <vm:MainViewModel />
     </Window.DataContext>
@@ -56,26 +57,20 @@
             <CheckBox Content="Recursive (-r)" IsChecked="{Binding Recursive}" Margin="0,0,14,4" />
         </WrapPanel>
 
-        <!-- Row 2: Optional external tool paths -->
-        <Grid Grid.Row="2" Margin="0,0,0,8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="16" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+        <!-- Row 2: Optional unrar directory (collapsed by default) -->
+        <Expander Grid.Row="2" Header="Advanced" IsExpanded="False" Margin="0,0,0,8">
+            <Grid Margin="0,6,0,2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
 
-            <TextBlock Grid.Column="0" Text="innoextract:" VerticalAlignment="Center" Margin="0,0,6,0" />
-            <TextBox Grid.Column="1" Text="{Binding InnoExtractPath, UpdateSourceTrigger=PropertyChanged}" ToolTip="Optional path to innoextract.exe (leave empty to use PATH)" VerticalContentAlignment="Center" Margin="0,0,4,0" />
-            <Button Grid.Column="2" Content="..." Command="{Binding BrowseInnoExtractCommand}" Padding="8,2" />
-
-            <TextBlock Grid.Column="4" Text="unrar dir:" VerticalAlignment="Center" Margin="0,0,6,0" />
-            <TextBox Grid.Column="5" Text="{Binding UnrarDirectory, UpdateSourceTrigger=PropertyChanged}" ToolTip="Optional directory containing unrar.exe / unar.exe" VerticalContentAlignment="Center" Margin="0,0,4,0" />
-            <Button Grid.Column="6" Content="..." Command="{Binding BrowseUnrarDirCommand}" Padding="8,2" />
-        </Grid>
+                <TextBlock Grid.Column="0" Text="unrar dir:" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Grid.Column="1" Text="{Binding UnrarDirectory, UpdateSourceTrigger=PropertyChanged}" LostFocus="SettingField_LostFocus" ToolTip="Optional directory containing unrar.exe / unar.exe. Saved automatically in %AppData%\GogCheck\settings.json." VerticalContentAlignment="Center" Margin="0,0,4,0" />
+                <Button Grid.Column="2" Content="..." Command="{Binding BrowseUnrarDirCommand}" Padding="8,2" />
+            </Grid>
+        </Expander>
 
         <!-- Row 3: Results DataGrid -->
         <DataGrid Grid.Row="3"

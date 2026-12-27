@@ -231,6 +231,37 @@ public sealed class InnoSetupVerifierTests : IDisposable
         Assert.Equal(["--test", "--silent", "--progress=1", exe], runner.Calls[2].Arguments);
     }
 
+    [Fact]
+    public void ResolveInnoExtract_RespectsOverrideThenBundledThenPath()
+    {
+        var baseDir = Path.Combine(_tempDir, "app");
+        var toolsDir = Path.Combine(baseDir, "tools");
+        Directory.CreateDirectory(toolsDir);
+
+        var overrideExe = CreateFile("override-innoextract.exe", []);
+        var bundledExe = Path.Combine(toolsDir, "innoextract.exe");
+        File.WriteAllBytes(bundledExe, []);
+        var pathExe = CreateFile("path-innoextract.exe", []);
+
+        var verifier = new InnoSetupVerifier(
+            new FakeProcessRunner(),
+            name => name == "innoextract" ? pathExe : null,
+            baseDir);
+
+        // 1. Explicit override wins over bundled and PATH.
+        Assert.Equal(overrideExe, verifier.ResolveInnoExtract(overrideExe));
+
+        // 2. Non-existent explicit override returns null (never silently falls back).
+        Assert.Null(verifier.ResolveInnoExtract(Path.Combine(_tempDir, "missing.exe")));
+
+        // 3. Bundled tools/innoextract.exe wins over PATH.
+        Assert.Equal(bundledExe, verifier.ResolveInnoExtract(null));
+
+        // 4. Fallback to PATH when bundled binary is absent.
+        File.Delete(bundledExe);
+        Assert.Equal(pathExe, verifier.ResolveInnoExtract(null));
+    }
+
     private string CreateFile(string relativePath, byte[] bytes)
     {
         var path = Path.Combine(_tempDir, relativePath);

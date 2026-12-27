@@ -25,9 +25,9 @@ Download the latest framework-dependent ZIP from the [**Releases**](https://gith
 ### Requirements
 - **Windows 10/11**
 - **[.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0)**
-- **Optional external tools** (configured in the UI or available in `PATH`):
-  - [`innoextract.exe`](https://github.com/dscharrer/innoextract) (for Inno Setup checks `-i` / `-I`)
-  - [`unrar.exe`](https://www.rarlab.com/rar_add.htm) (to let `innoextract` test RAR archives)
+- **`innoextract.exe` 1.9** (zlib license) is bundled inside `tools\innoextract.exe` (lookup order: bundled copy → `PATH`).
+- **Optional external tool**:
+  - [`unrar.exe`](https://www.rarlab.com/rar_add.htm) (to let `innoextract` test RAR archives; configured under **Advanced** and saved automatically in `%AppData%\GogCheck\settings.json` along with UI options)
 
 ### Features & Options
 - **Native signature verification** via Windows `WinVerifyTrust` (`wintrust.dll` + `crypt32.dll`), fail-closed, with no `osslsigncode` or CA bundle required.

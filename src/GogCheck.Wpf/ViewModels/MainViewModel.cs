@@ -10,6 +10,7 @@ namespace GogCheck.Wpf.ViewModels;
 public sealed class MainViewModel : ObservableObject
 {
     private readonly GogCheckRunner _runner = new();
+    private readonly SettingsStore _settingsStore;
     private CancellationTokenSource? _cts;
 
     private string _targetPath = string.Empty;
@@ -21,17 +22,22 @@ public sealed class MainViewModel : ObservableObject
     private bool _enableRarExtraction = true;
     private bool _allExecutables;
     private bool _recursive;
-    private string _innoExtractPath = string.Empty;
     private string _unrarDirectory = string.Empty;
     private bool _isScanning;
     private string _statusText = "Ready. Drop files/folders or choose a target to scan.";
     private ResultRowViewModel? _selectedRow;
 
-    public MainViewModel()
+    public MainViewModel() : this(new SettingsStore())
     {
+    }
+
+    public MainViewModel(SettingsStore settingsStore)
+    {
+        _settingsStore = settingsStore ?? throw new ArgumentNullException(nameof(settingsStore));
+        LoadSettings();
+
         BrowseFilesCommand = new RelayCommand(BrowseFiles, () => !IsScanning);
         BrowseFolderCommand = new RelayCommand(BrowseFolder, () => !IsScanning);
-        BrowseInnoExtractCommand = new RelayCommand(BrowseInnoExtract, () => !IsScanning);
         BrowseUnrarDirCommand = new RelayCommand(BrowseUnrarDir, () => !IsScanning);
         ScanCommand = new RelayCommand(() => _ = RunScanAsync(), CanScan);
         StopCommand = new RelayCommand(StopScan, () => IsScanning);
@@ -124,12 +130,6 @@ public sealed class MainViewModel : ObservableObject
         set => SetProperty(ref _recursive, value);
     }
 
-    public string InnoExtractPath
-    {
-        get => _innoExtractPath;
-        set => SetProperty(ref _innoExtractPath, value);
-    }
-
     public string UnrarDirectory
     {
         get => _unrarDirectory;
@@ -145,7 +145,6 @@ public sealed class MainViewModel : ObservableObject
             {
                 BrowseFilesCommand.RaiseCanExecuteChanged();
                 BrowseFolderCommand.RaiseCanExecuteChanged();
-                BrowseInnoExtractCommand.RaiseCanExecuteChanged();
                 BrowseUnrarDirCommand.RaiseCanExecuteChanged();
                 ScanCommand.RaiseCanExecuteChanged();
                 StopCommand.RaiseCanExecuteChanged();
@@ -171,7 +170,6 @@ public sealed class MainViewModel : ObservableObject
 
     public RelayCommand BrowseFilesCommand { get; }
     public RelayCommand BrowseFolderCommand { get; }
-    public RelayCommand BrowseInnoExtractCommand { get; }
     public RelayCommand BrowseUnrarDirCommand { get; }
     public RelayCommand ScanCommand { get; }
     public RelayCommand StopCommand { get; }
@@ -229,20 +227,6 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private void BrowseInnoExtract()
-    {
-        var dialog = new OpenFileDialog
-        {
-            Title = "Select innoextract.exe",
-            Filter = "innoextract (innoextract.exe)|innoextract.exe|Executables (*.exe)|*.exe|All files (*.*)|*.*"
-        };
-
-        if (dialog.ShowDialog() == true)
-        {
-            InnoExtractPath = dialog.FileName;
-        }
-    }
-
     private void BrowseUnrarDir()
     {
         var dialog = new OpenFolderDialog
@@ -253,7 +237,45 @@ public sealed class MainViewModel : ObservableObject
         if (dialog.ShowDialog() == true)
         {
             UnrarDirectory = dialog.FolderName;
+            SaveSettings();
         }
+    }
+
+    public void SaveSettings()
+    {
+        try
+        {
+            _settingsStore.Save(new AppSettings
+            {
+                UnrarDirectory = string.IsNullOrWhiteSpace(UnrarDirectory) ? null : UnrarDirectory.Trim(),
+                CheckSignatures = CheckSignatures,
+                CheckBinaries = CheckBinaries,
+                DisableBinChecksum = DisableBinChecksum,
+                CheckInnoSetup = CheckInnoSetup,
+                DisableInnoExtracting = DisableInnoExtracting,
+                EnableRarExtraction = EnableRarExtraction,
+                AllExecutables = AllExecutables,
+                Recursive = Recursive
+            });
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Failed to save settings: {ex.Message}";
+        }
+    }
+
+    private void LoadSettings()
+    {
+        var settings = _settingsStore.Load();
+        _unrarDirectory = settings.UnrarDirectory ?? string.Empty;
+        _checkSignatures = settings.CheckSignatures;
+        _checkBinaries = settings.CheckBinaries;
+        _disableBinChecksum = settings.DisableBinChecksum;
+        _checkInnoSetup = settings.CheckInnoSetup;
+        _disableInnoExtracting = settings.DisableInnoExtracting;
+        _enableRarExtraction = settings.EnableRarExtraction;
+        _allExecutables = settings.AllExecutables;
+        _recursive = settings.Recursive;
     }
 
     private void ClearResults()
@@ -287,7 +309,6 @@ public sealed class MainViewModel : ObservableObject
             CheckInnoSetup = CheckInnoSetup,
             DisableInnoExtracting = DisableInnoExtracting,
             EnableRarExtraction = EnableRarExtraction,
-            InnoExtractPath = string.IsNullOrWhiteSpace(InnoExtractPath) ? null : InnoExtractPath.Trim(),
             UnrarDirectory = string.IsNullOrWhiteSpace(UnrarDirectory) ? null : UnrarDirectory.Trim(),
             AllExecutables = AllExecutables,
             Recursive = Recursive,

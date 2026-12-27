@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using GogCheck.Wpf.ViewModels;
 
@@ -25,6 +26,22 @@ public partial class MainWindow : Window
             DataContext is MainViewModel vm)
         {
             vm.SetDroppedPaths(files);
+        }
+    }
+
+    private void SettingField_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.SaveSettings();
+        }
+    }
+
+    private void Window_Closing(object? sender, CancelEventArgs e)
+    {
+        if (DataContext is MainViewModel vm)
+        {
+            vm.SaveSettings();
         }
     }
 }

@@ -15,4 +15,18 @@
     <ProjectReference Include="..\GogCheck.Core\GogCheck.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup Condition="Exists('..\..\tools\innoextract\innoextract.exe')">
+    <None Include="..\..\tools\innoextract\innoextract.exe"
+          Link="tools\innoextract.exe"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('..\..\tools\innoextract\LICENSE.txt')">
+    <None Include="..\..\tools\innoextract\LICENSE.txt"
+          Link="tools\innoextract-LICENSE.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

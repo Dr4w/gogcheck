@@ -88,13 +88,18 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
 {
     private readonly IProcessRunner _processRunner;
     private readonly Func<string, string?> _executableLocator;
+    private readonly string _baseDirectory;
 
     public InnoSetupVerifier(
         IProcessRunner? processRunner = null,
-        Func<string, string?>? executableLocator = null)
+        Func<string, string?>? executableLocator = null,
+        string? baseDirectory = null)
     {
         _processRunner = processRunner ?? new DefaultProcessRunner();
         _executableLocator = executableLocator ?? FindExecutableOnPath;
+        _baseDirectory = string.IsNullOrWhiteSpace(baseDirectory)
+            ? AppContext.BaseDirectory
+            : baseDirectory;
     }
 
     public InnoCheckResult Verify(string exePath, ScanOptions options, CancellationToken cancellationToken = default)
@@ -313,11 +318,24 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         };
     }
 
-    private string? ResolveInnoExtract(string? configuredPath)
+    public string? ResolveInnoExtract(string? configuredPath)
     {
         if (!string.IsNullOrWhiteSpace(configuredPath))
         {
             return File.Exists(configuredPath) ? Path.GetFullPath(configuredPath) : null;
+        }
+
+        // Prefer bundled binary next to the application executable before falling back to PATH.
+        var bundledToolsPath = Path.Combine(_baseDirectory, "tools", "innoextract.exe");
+        if (File.Exists(bundledToolsPath))
+        {
+            return bundledToolsPath;
+        }
+
+        var bundledRootPath = Path.Combine(_baseDirectory, "innoextract.exe");
+        if (File.Exists(bundledRootPath))
+        {
+            return bundledRootPath;
         }
 
         return _executableLocator("innoextract");
