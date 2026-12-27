@@ -138,12 +138,70 @@
                       AutoGenerateColumns="False"
                       IsReadOnly="True"
                       SelectionMode="Single"
+                      SelectionUnit="FullRow"
                       CanUserAddRows="False"
                       CanUserDeleteRows="False"
                       GridLinesVisibility="Horizontal">
+                <DataGrid.RowStyle>
+                    <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                        <Style.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="#2D4A6A" />
+                                <Setter Property="Foreground" Value="#F0F4F8" />
+                                <Setter Property="BorderBrush" Value="#3E628A" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsSelected" Value="True" />
+                                    <Condition Property="Selector.IsSelectionActive" Value="False" />
+                                </MultiTrigger.Conditions>
+                                <Setter Property="Background" Value="#2B3646" />
+                                <Setter Property="Foreground" Value="#E2E8F0" />
+                                <Setter Property="BorderBrush" Value="#364457" />
+                            </MultiTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.CellStyle>
+                    <Style TargetType="DataGridCell" BasedOn="{StaticResource {x:Type DataGridCell}}">
+                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="BorderBrush" Value="Transparent" />
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
+                        <Style.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="BorderBrush" Value="Transparent" />
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=DataGridRow}}" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </DataGrid.CellStyle>
                 <DataGrid.Columns>
                     <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="42" MinWidth="36" />
-                    <DataGridTextColumn Header="Status" Binding="{Binding Overall}" Width="70" MinWidth="62" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding Overall}" Width="70" MinWidth="62">
+                        <DataGridTextColumn.ElementStyle>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Overall}" Value="OK">
+                                        <Setter Property="Foreground" Value="#6FCF97" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Overall}" Value="Warning">
+                                        <Setter Property="Foreground" Value="#E8B968" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Overall}" Value="Error">
+                                        <Setter Property="Foreground" Value="#EB7A7A" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGridTextColumn.ElementStyle>
+                    </DataGridTextColumn>
                     <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="2*" MinWidth="90" />
                     <DataGridTextColumn Header="Signature" Binding="{Binding SignatureText}" Width="140" MinWidth="85" />
                     <DataGridTextColumn Header="Organization" Binding="{Binding Organization}" Width="*" MinWidth="105" />
