@@ -1,4 +1,4 @@
-# GogCheck
+# GOGCheck
 
 A **Windows (.NET 10) desktop application** (`GogCheck.Wpf`) and reusable library (`GogCheck.Core`) for verifying GOG offline installer collections — checking native digital signatures, `.bin` MD5 checksums, and optional Inno Setup / RAR archive integrity — alongside the original cross-platform Bash script (`gogcheck`) kept as a reference oracle.
 
