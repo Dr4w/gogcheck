@@ -203,6 +203,15 @@ public sealed record FileCheckResult
     }
 }
 
+public sealed record ScanProgress
+{
+    public int FileIndex { get; init; }
+    public int TotalFiles { get; init; }
+    public string FileName { get; init; } = string.Empty;
+    public required string Stage { get; init; }
+    public double? Percent { get; init; }
+}
+
 public sealed record ScanResult
 {
     public required IReadOnlyList<FileCheckResult> Files { get; init; }

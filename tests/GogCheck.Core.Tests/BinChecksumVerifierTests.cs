@@ -233,6 +233,36 @@ public sealed class BinChecksumVerifierTests : IDisposable
         Assert.Equal(BinCheckStatus.MalformedChecksumData, result.Status);
     }
 
+    [Fact]
+    public void Verify_ReportsMd5ProgressFromZeroToHundred()
+    {
+        var hash = ComputeMd5("progress-payload");
+        var exe = CreateExe("setup_progress.exe", $"{hash}01#GOGCRCSTRING");
+        CreateBin("setup_progress-1.bin", "progress-payload");
+
+        var reports = new List<ScanProgress>();
+        var progress = new InlineProgress(reports);
+
+        var result = new BinChecksumVerifier().Verify(exe, progress: progress, fileIndex: 1, totalFiles: 1);
+
+        Assert.True(result.IsOk);
+        Assert.NotEmpty(reports);
+        Assert.Contains(reports, r => r.Percent == 0.0);
+        Assert.Contains(reports, r => r.Percent == 100.0);
+        Assert.All(reports, r =>
+        {
+            Assert.Equal(1, r.FileIndex);
+            Assert.Equal(1, r.TotalFiles);
+            Assert.Equal("setup_progress.exe", r.FileName);
+            Assert.Contains(".bin MD5", r.Stage);
+        });
+    }
+
+    private sealed class InlineProgress(List<ScanProgress> reports) : IProgress<ScanProgress>
+    {
+        public void Report(ScanProgress value) => reports.Add(value);
+    }
+
     private string CreateExe(string name, string content)
     {
         var path = Path.Combine(_tempDir, name);

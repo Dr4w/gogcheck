@@ -81,7 +81,13 @@ public sealed class DefaultProcessRunner : IProcessRunner
 
 public interface IInnoSetupVerifier
 {
-    InnoCheckResult Verify(string exePath, ScanOptions options, CancellationToken cancellationToken = default);
+    InnoCheckResult Verify(
+        string exePath,
+        ScanOptions options,
+        CancellationToken cancellationToken = default,
+        IProgress<ScanProgress>? progress = null,
+        int fileIndex = 1,
+        int totalFiles = 1);
 }
 
 public sealed class InnoSetupVerifier : IInnoSetupVerifier
@@ -102,7 +108,13 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
             : baseDirectory;
     }
 
-    public InnoCheckResult Verify(string exePath, ScanOptions options, CancellationToken cancellationToken = default)
+    public InnoCheckResult Verify(
+        string exePath,
+        ScanOptions options,
+        CancellationToken cancellationToken = default,
+        IProgress<ScanProgress>? progress = null,
+        int fileIndex = 1,
+        int totalFiles = 1)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(exePath);
         ArgumentNullException.ThrowIfNull(options);
@@ -119,12 +131,21 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         }
 
         var fullExePath = Path.GetFullPath(exePath);
+        var exeFileName = Path.GetFileName(fullExePath);
         var directory = Path.GetDirectoryName(fullExePath) ?? Directory.GetCurrentDirectory();
-        var baseName = BinChecksumVerifier.StripExeExtension(Path.GetFileName(fullExePath));
+        var baseName = BinChecksumVerifier.StripExeExtension(exeFileName);
         var firstBinPath = Path.Combine(directory, $"{baseName}-1.bin");
         var isRarArchive = RarDetector.IsRarArchive(firstBinPath);
 
         // 1. Probe installer
+        progress?.Report(new ScanProgress
+        {
+            FileIndex = fileIndex,
+            TotalFiles = totalFiles,
+            FileName = exeFileName,
+            Stage = "Probing Inno Setup...",
+            Percent = null
+        });
         ProcessExecutionResult probeResult;
         try
         {
@@ -155,6 +176,14 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         }
 
         // 2. List file sizes and checksums
+        progress?.Report(new ScanProgress
+        {
+            FileIndex = fileIndex,
+            TotalFiles = totalFiles,
+            FileName = exeFileName,
+            Stage = "Listing Inno Setup contents...",
+            Percent = null
+        });
         ProcessExecutionResult listResult;
         try
         {
@@ -224,6 +253,17 @@ public sealed class InnoSetupVerifier : IInnoSetupVerifier
         extractArgs.Add("--silent");
         extractArgs.Add("--progress=1");
         extractArgs.Add(fullExePath);
+
+        progress?.Report(new ScanProgress
+        {
+            FileIndex = fileIndex,
+            TotalFiles = totalFiles,
+            FileName = exeFileName,
+            Stage = isRarArchive && useGogRarOption
+                ? "Testing Inno Setup & RAR CRC..."
+                : "Extracting Inno Setup...",
+            Percent = null
+        });
 
         ProcessExecutionResult extractResult;
         try

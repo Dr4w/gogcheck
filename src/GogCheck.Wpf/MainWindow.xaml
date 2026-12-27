@@ -191,8 +191,8 @@
             <ProgressBar Height="4"
                          Margin="0,0,0,6"
                          Minimum="0"
-                         Maximum="{Binding TotalFiles}"
-                         Value="{Binding ProcessedFiles, Mode=OneWay}"
+                         Maximum="100"
+                         Value="{Binding ProgressPercent, Mode=OneWay}"
                          IsIndeterminate="{Binding IsProgressIndeterminate}"
                          Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}" />
             <DockPanel>

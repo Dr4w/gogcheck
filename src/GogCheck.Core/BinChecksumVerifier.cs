@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -6,7 +7,13 @@ namespace GogCheck.Core;
 
 public interface IBinChecksumVerifier
 {
-    BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false, CancellationToken cancellationToken = default);
+    BinCheckResult Verify(
+        string exePath,
+        bool disableChecksumCalculation = false,
+        CancellationToken cancellationToken = default,
+        IProgress<ScanProgress>? progress = null,
+        int fileIndex = 1,
+        int totalFiles = 1);
 }
 
 public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
@@ -23,7 +30,13 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
         _chunkSize = chunkSize;
     }
 
-    public BinCheckResult Verify(string exePath, bool disableChecksumCalculation = false, CancellationToken cancellationToken = default)
+    public BinCheckResult Verify(
+        string exePath,
+        bool disableChecksumCalculation = false,
+        CancellationToken cancellationToken = default,
+        IProgress<ScanProgress>? progress = null,
+        int fileIndex = 1,
+        int totalFiles = 1)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(exePath);
         cancellationToken.ThrowIfCancellationRequested();
@@ -121,6 +134,8 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
 
         var results = new List<BinFileResult>(matchingBins.Count);
         var hasVerificationFailure = false;
+        var checksumIndex = 0;
+        var totalBinsToHash = disableChecksumCalculation ? 0 : matchingBins.Count;
 
         foreach (var binPath in matchingBins)
         {
@@ -146,6 +161,14 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
             var expectedMd5 = expectedChecksums[partNumber - 1];
             if (disableChecksumCalculation)
             {
+                progress?.Report(new ScanProgress
+                {
+                    FileIndex = fileIndex,
+                    TotalFiles = totalFiles,
+                    FileName = fileName,
+                    Stage = $"Checking .bin presence ({binFileName})...",
+                    Percent = null
+                });
                 results.Add(new BinFileResult
                 {
                     FilePath = binPath,
@@ -157,9 +180,14 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
                 continue;
             }
 
+            checksumIndex++;
+            var stageLabel = totalBinsToHash > 1
+                ? $"Checking .bin MD5 ({checksumIndex}/{totalBinsToHash})"
+                : "Checking .bin MD5";
+
             try
             {
-                var actualMd5 = ComputeMd5Cancellable(binPath, cancellationToken);
+                var actualMd5 = ComputeMd5Cancellable(binPath, fileName, stageLabel, fileIndex, totalFiles, progress, cancellationToken);
                 var ok = string.Equals(actualMd5, expectedMd5, StringComparison.OrdinalIgnoreCase);
                 if (!ok)
                 {
@@ -233,10 +261,32 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
         return ReadAlphanumericPrefixBefore(stream, markerOffset, cancellationToken);
     }
 
-    private static string ComputeMd5Cancellable(string filePath, CancellationToken cancellationToken)
+    private static string ComputeMd5Cancellable(
+        string filePath,
+        string exeFileName,
+        string stageLabel,
+        int fileIndex,
+        int totalFiles,
+        IProgress<ScanProgress>? progress,
+        CancellationToken cancellationToken)
     {
         using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
         using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1024 * 1024);
+        var totalBytes = stream.Length;
+        long bytesReadTotal = 0;
+        var lastReportedPercent = -1;
+        var lastReportTimestamp = 0L;
+        var throttleTicks = Stopwatch.Frequency / 10; // ~100 ms
+
+        progress?.Report(new ScanProgress
+        {
+            FileIndex = fileIndex,
+            TotalFiles = totalFiles,
+            FileName = exeFileName,
+            Stage = stageLabel,
+            Percent = totalBytes > 0 ? 0.0 : 100.0
+        });
+
         var buffer = new byte[1024 * 1024];
         while (true)
         {
@@ -248,7 +298,37 @@ public sealed partial class BinChecksumVerifier : IBinChecksumVerifier
             }
 
             hasher.AppendData(buffer, 0, read);
+            bytesReadTotal += read;
+
+            if (progress is not null && totalBytes > 0)
+            {
+                var pct = Math.Clamp(bytesReadTotal * 100.0 / totalBytes, 0.0, 100.0);
+                var wholePct = (int)pct;
+                var now = Stopwatch.GetTimestamp();
+                if (wholePct != lastReportedPercent || now - lastReportTimestamp >= throttleTicks)
+                {
+                    lastReportedPercent = wholePct;
+                    lastReportTimestamp = now;
+                    progress.Report(new ScanProgress
+                    {
+                        FileIndex = fileIndex,
+                        TotalFiles = totalFiles,
+                        FileName = exeFileName,
+                        Stage = stageLabel,
+                        Percent = pct
+                    });
+                }
+            }
         }
+
+        progress?.Report(new ScanProgress
+        {
+            FileIndex = fileIndex,
+            TotalFiles = totalFiles,
+            FileName = exeFileName,
+            Stage = stageLabel,
+            Percent = 100.0
+        });
 
         return Convert.ToHexStringLower(hasher.GetHashAndReset());
     }

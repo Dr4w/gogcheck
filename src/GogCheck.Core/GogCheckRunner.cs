@@ -16,26 +16,44 @@ public sealed class GogCheckRunner
         _innoSetupVerifier = innoSetupVerifier ?? new InnoSetupVerifier();
     }
 
-    public FileCheckResult CheckFile(string filePath, ScanOptions options, CancellationToken cancellationToken = default)
+    public FileCheckResult CheckFile(
+        string filePath,
+        ScanOptions options,
+        CancellationToken cancellationToken = default,
+        IProgress<ScanProgress>? progress = null,
+        int fileIndex = 1,
+        int totalFiles = 1)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
 
-        SignatureCheckResult? sig = options.CheckSignatures
-            ? _signatureVerifier.Verify(filePath)
-            : null;
+        var fileName = Path.GetFileName(filePath);
+
+        SignatureCheckResult? sig = null;
+        if (options.CheckSignatures)
+        {
+            progress?.Report(new ScanProgress
+            {
+                FileIndex = fileIndex,
+                TotalFiles = totalFiles,
+                FileName = fileName,
+                Stage = "Checking signature...",
+                Percent = null
+            });
+            sig = _signatureVerifier.Verify(filePath);
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
 
         BinCheckResult? bin = options.CheckBinaries
-            ? _binChecksumVerifier.Verify(filePath, options.DisableBinChecksumCalculation, cancellationToken)
+            ? _binChecksumVerifier.Verify(filePath, options.DisableBinChecksumCalculation, cancellationToken, progress, fileIndex, totalFiles)
             : null;
 
         cancellationToken.ThrowIfCancellationRequested();
 
         InnoCheckResult? inno = options.CheckInnoSetup
-            ? _innoSetupVerifier.Verify(filePath, options, cancellationToken)
+            ? _innoSetupVerifier.Verify(filePath, options, cancellationToken, progress, fileIndex, totalFiles)
             : null;
 
         return new FileCheckResult
@@ -51,7 +69,8 @@ public sealed class GogCheckRunner
         IEnumerable<string> inputs,
         ScanOptions options,
         Action<int, FileCheckResult>? onFileCompleted = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<ScanProgress>? progress = null)
     {
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(options);
@@ -64,7 +83,7 @@ public sealed class GogCheckRunner
         for (var i = 0; i < files.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = CheckFile(files[i], options, cancellationToken);
+            var result = CheckFile(files[i], options, cancellationToken, progress, i + 1, files.Count);
             results.Add(result);
             onFileCompleted?.Invoke(i + 1, result);
         }

@@ -24,8 +24,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _recursive;
     private string _unrarDirectory = string.Empty;
     private bool _isScanning;
-    private int _totalFiles;
-    private int _processedFiles;
+    private double _progressPercent;
     private bool _isProgressIndeterminate;
     private string _statusText = "Ready. Drop files/folders or choose a target to scan.";
     private ResultRowViewModel? _selectedRow;
@@ -165,16 +164,10 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    public int TotalFiles
+    public double ProgressPercent
     {
-        get => _totalFiles;
-        private set => SetProperty(ref _totalFiles, value);
-    }
-
-    public int ProcessedFiles
-    {
-        get => _processedFiles;
-        private set => SetProperty(ref _processedFiles, value);
+        get => _progressPercent;
+        private set => SetProperty(ref _progressPercent, value);
     }
 
     public bool IsProgressIndeterminate
@@ -352,10 +345,30 @@ public sealed class MainViewModel : ObservableObject
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         IsScanning = true;
-        TotalFiles = 0;
-        ProcessedFiles = 0;
+        ProgressPercent = 0;
         IsProgressIndeterminate = true;
         StatusText = "Discovering files...";
+
+        var progress = new Progress<ScanProgress>(p =>
+        {
+            if (!IsScanning)
+            {
+                return;
+            }
+
+            if (p.Percent.HasValue)
+            {
+                var clamped = Math.Clamp(p.Percent.Value, 0.0, 100.0);
+                IsProgressIndeterminate = false;
+                ProgressPercent = clamped;
+                StatusText = $"[{p.FileIndex}/{p.TotalFiles}] {p.FileName} — {p.Stage} ({(int)Math.Round(clamped)}%)";
+            }
+            else
+            {
+                IsProgressIndeterminate = true;
+                StatusText = $"[{p.FileIndex}/{p.TotalFiles}] {p.FileName} — {p.Stage}";
+            }
+        });
 
         try
         {
@@ -364,28 +377,13 @@ public sealed class MainViewModel : ObservableObject
                 token.ThrowIfCancellationRequested();
                 var discovered = FileDiscovery.DiscoverExecutables(inputs, options);
                 var total = discovered.Count;
-
-                Application.Current.Dispatcher.Invoke(() =>
-                {
-                    TotalFiles = total;
-                    IsProgressIndeterminate = false;
-                    if (total > 0)
-                    {
-                        StatusText = $"Scanning 1/{total}...";
-                    }
-                });
-
                 var errors = 0;
+
                 for (var i = 0; i < total; i++)
                 {
                     token.ThrowIfCancellationRequested();
                     var current = i + 1;
-                    Application.Current.Dispatcher.Invoke(() =>
-                    {
-                        StatusText = $"Scanning {current}/{total}...";
-                    });
-
-                    var fileResult = _runner.CheckFile(discovered[i], options, token);
+                    var fileResult = _runner.CheckFile(discovered[i], options, token, progress, current, total);
                     if (!fileResult.IsOk)
                     {
                         errors++;
@@ -396,7 +394,6 @@ public sealed class MainViewModel : ObservableObject
                     {
                         Results.Add(row);
                         SelectedRow ??= row;
-                        ProcessedFiles = current;
                         RaiseResultCommands();
                     });
                 }
