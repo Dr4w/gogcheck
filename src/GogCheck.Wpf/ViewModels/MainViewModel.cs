@@ -24,6 +24,9 @@ public sealed class MainViewModel : ObservableObject
     private bool _recursive;
     private string _unrarDirectory = string.Empty;
     private bool _isScanning;
+    private int _totalFiles;
+    private int _processedFiles;
+    private bool _isProgressIndeterminate;
     private string _statusText = "Ready. Drop files/folders or choose a target to scan.";
     private ResultRowViewModel? _selectedRow;
 
@@ -101,6 +104,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _checkInnoSetup, value))
             {
+                OnPropertyChanged(nameof(CanConfigureRarExtraction));
                 ScanCommand.RaiseCanExecuteChanged();
             }
         }
@@ -109,8 +113,16 @@ public sealed class MainViewModel : ObservableObject
     public bool DisableInnoExtracting
     {
         get => _disableInnoExtracting;
-        set => SetProperty(ref _disableInnoExtracting, value);
+        set
+        {
+            if (SetProperty(ref _disableInnoExtracting, value))
+            {
+                OnPropertyChanged(nameof(CanConfigureRarExtraction));
+            }
+        }
     }
+
+    public bool CanConfigureRarExtraction => CheckInnoSetup && !DisableInnoExtracting;
 
     public bool EnableRarExtraction
     {
@@ -151,6 +163,24 @@ public sealed class MainViewModel : ObservableObject
                 ClearCommand.RaiseCanExecuteChanged();
             }
         }
+    }
+
+    public int TotalFiles
+    {
+        get => _totalFiles;
+        private set => SetProperty(ref _totalFiles, value);
+    }
+
+    public int ProcessedFiles
+    {
+        get => _processedFiles;
+        private set => SetProperty(ref _processedFiles, value);
+    }
+
+    public bool IsProgressIndeterminate
+    {
+        get => _isProgressIndeterminate;
+        private set => SetProperty(ref _isProgressIndeterminate, value);
     }
 
     public string StatusText
@@ -322,35 +352,72 @@ public sealed class MainViewModel : ObservableObject
         _cts = new CancellationTokenSource();
         var token = _cts.Token;
         IsScanning = true;
-        StatusText = "Scanning...";
+        TotalFiles = 0;
+        ProcessedFiles = 0;
+        IsProgressIndeterminate = true;
+        StatusText = "Discovering files...";
 
         try
         {
-            var scanResult = await Task.Run(() =>
-                _runner.Scan(
-                    inputs,
-                    options,
-                    (index, fileResult) =>
-                    {
-                        var row = new ResultRowViewModel(index, fileResult);
-                        Application.Current.Dispatcher.Invoke(() =>
-                        {
-                            Results.Add(row);
-                            SelectedRow ??= row;
-                            RaiseResultCommands();
-                            StatusText = $"Checked {CheckedCount} file(s), {ErrorCount} error(s)...";
-                        });
-                    },
-                    token),
-                token);
+            var (checkedCount, errorCount) = await Task.Run(() =>
+            {
+                token.ThrowIfCancellationRequested();
+                var discovered = FileDiscovery.DiscoverExecutables(inputs, options);
+                var total = discovered.Count;
 
-            StatusText = scanResult.CheckedCount == 0
-                ? "No matching .exe files found."
-                : $"Done: {scanResult.CheckedCount} file(s) checked, {scanResult.ErrorCount} error(s).";
+                Application.Current.Dispatcher.Invoke(() =>
+                {
+                    TotalFiles = total;
+                    IsProgressIndeterminate = false;
+                    if (total > 0)
+                    {
+                        StatusText = $"Scanning 1/{total}...";
+                    }
+                });
+
+                var errors = 0;
+                for (var i = 0; i < total; i++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    var current = i + 1;
+                    Application.Current.Dispatcher.Invoke(() =>
+                    {
+                        StatusText = $"Scanning {current}/{total}...";
+                    });
+
+                    var fileResult = _runner.CheckFile(discovered[i], options, token);
+                    if (!fileResult.IsOk)
+                    {
+                        errors++;
+                    }
+
+                    var row = new ResultRowViewModel(current, fileResult);
+                    Application.Current.Dispatcher.Invoke(() =>
+                    {
+                        Results.Add(row);
+                        SelectedRow ??= row;
+                        ProcessedFiles = current;
+                        RaiseResultCommands();
+                    });
+                }
+
+                return (total, errors);
+            }, token);
+
+            if (checkedCount == 0)
+            {
+                StatusText = "No matching .exe files found.";
+            }
+            else
+            {
+                var okCount = checkedCount - errorCount;
+                StatusText = $"{checkedCount} checked · {okCount} OK · {errorCount} {(errorCount == 1 ? "error" : "errors")}";
+            }
         }
         catch (OperationCanceledException)
         {
-            StatusText = $"Stopped after {CheckedCount} file(s), {ErrorCount} error(s).";
+            var okCount = CheckedCount - ErrorCount;
+            StatusText = $"Stopped: {CheckedCount} checked · {okCount} OK · {ErrorCount} {(ErrorCount == 1 ? "error" : "errors")}";
         }
         catch (Exception ex)
         {
@@ -361,6 +428,7 @@ public sealed class MainViewModel : ObservableObject
             _cts.Dispose();
             _cts = null;
             IsScanning = false;
+            IsProgressIndeterminate = false;
             RaiseResultCommands();
         }
     }

@@ -14,6 +14,9 @@
     <Window.DataContext>
         <vm:MainViewModel />
     </Window.DataContext>
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
 
     <Grid Margin="12">
         <Grid.RowDefinitions>
@@ -45,43 +48,64 @@
             <Button Grid.Column="5" Content="Stop" Command="{Binding StopCommand}" Padding="12,4" />
         </Grid>
 
-        <!-- Row 1: Check options (2 balanced rows grouped logically) -->
-        <StackPanel Grid.Row="1" Margin="0,0,0,8">
-            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+        <!-- Row 1: Check options grouped visually into 4 logical columns -->
+        <WrapPanel Grid.Row="1" Margin="0,0,0,8">
+            <!-- Group 1: Signature -->
+            <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,8,4">
                 <CheckBox Content="Signature"
                           IsChecked="{Binding CheckSignatures}"
-                          ToolTip="Verify Authenticode signature and exact GOG organization via WinVerifyTrust (CLI: -s)"
-                          Margin="0,0,16,0" />
-                <CheckBox Content=".bin MD5"
-                          IsChecked="{Binding CheckBinaries}"
-                          ToolTip="Verify embedded .bin MD5 checksums (CLI: -b)"
-                          Margin="0,0,12,0" />
-                <CheckBox Content="Skip MD5"
-                          IsChecked="{Binding DisableBinChecksum}"
-                          ToolTip="Check .bin presence only, skipping MD5 calculation (CLI: -B)"
-                          Margin="0,0,16,0" />
-                <CheckBox Content="Inno Setup"
-                          IsChecked="{Binding CheckInnoSetup}"
-                          ToolTip="Probe, list, and verify Inno Setup installer contents with innoextract (CLI: -i)"
-                          Margin="0,0,12,0" />
-                <CheckBox Content="Skip extract"
-                          IsChecked="{Binding DisableInnoExtracting}"
-                          ToolTip="Run Inno Setup listing and checksum count check without test-extracting (CLI: -I)" />
-            </StackPanel>
-            <StackPanel Orientation="Horizontal">
-                <CheckBox Content="RAR extract"
-                          IsChecked="{Binding EnableRarExtraction}"
-                          ToolTip="Pass --gog to innoextract when unrar/unar is available; uncheck to disable (CLI: -R to disable)"
-                          Margin="0,0,16,0" />
-                <CheckBox Content="All .exe"
-                          IsChecked="{Binding AllExecutables}"
-                          ToolTip="Scan all .exe files instead of only setup_*.exe and patch_*.exe (CLI: -f)"
-                          Margin="0,0,12,0" />
-                <CheckBox Content="Recursive"
-                          IsChecked="{Binding Recursive}"
-                          ToolTip="Traverse selected folders recursively (CLI: -r)" />
-            </StackPanel>
-        </StackPanel>
+                          VerticalAlignment="Top"
+                          ToolTip="Verify Authenticode signature and exact GOG organization via WinVerifyTrust (CLI: -s)" />
+            </Border>
+
+            <!-- Group 2: .bin -->
+            <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,8,4">
+                <StackPanel>
+                    <CheckBox Content=".bin MD5"
+                              IsChecked="{Binding CheckBinaries}"
+                              ToolTip="Verify embedded .bin MD5 checksums (CLI: -b)"
+                              Margin="0,0,0,4" />
+                    <CheckBox Content="Skip MD5"
+                              IsChecked="{Binding DisableBinChecksum}"
+                              IsEnabled="{Binding CheckBinaries}"
+                              ToolTip="Check .bin presence only, skipping MD5 calculation (CLI: -B)"
+                              Margin="18,0,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Group 3: Inno Setup & RAR -->
+            <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,8,4">
+                <StackPanel>
+                    <CheckBox Content="Inno Setup"
+                              IsChecked="{Binding CheckInnoSetup}"
+                              ToolTip="Probe, list, and verify Inno Setup installer contents with innoextract (CLI: -i)"
+                              Margin="0,0,0,4" />
+                    <CheckBox Content="Skip extract"
+                              IsChecked="{Binding DisableInnoExtracting}"
+                              IsEnabled="{Binding CheckInnoSetup}"
+                              ToolTip="Run Inno Setup listing and checksum count check without test-extracting (CLI: -I)"
+                              Margin="18,0,0,4" />
+                    <CheckBox Content="RAR extract"
+                              IsChecked="{Binding EnableRarExtraction}"
+                              IsEnabled="{Binding CanConfigureRarExtraction}"
+                              ToolTip="Pass --gog to innoextract when unrar/unar is available; uncheck to disable (CLI: -R to disable)"
+                              Margin="18,0,0,0" />
+                </StackPanel>
+            </Border>
+
+            <!-- Group 4: Discovery / filters -->
+            <Border BorderBrush="#40808080" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,0,0,4">
+                <StackPanel>
+                    <CheckBox Content="All .exe"
+                              IsChecked="{Binding AllExecutables}"
+                              ToolTip="Scan all .exe files instead of only setup_*.exe and patch_*.exe (CLI: -f)"
+                              Margin="0,0,0,4" />
+                    <CheckBox Content="Recursive"
+                              IsChecked="{Binding Recursive}"
+                              ToolTip="Traverse selected folders recursively (CLI: -r)" />
+                </StackPanel>
+            </Border>
+        </WrapPanel>
 
         <!-- Row 2: Optional unrar directory (collapsed by default) -->
         <Expander Grid.Row="2" Header="Advanced" IsExpanded="False" Margin="0,0,0,8">
@@ -92,8 +116,17 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <TextBlock Grid.Column="0" Text="unrar dir:" VerticalAlignment="Center" Margin="0,0,6,0" />
-                <TextBox Grid.Column="1" Text="{Binding UnrarDirectory, UpdateSourceTrigger=PropertyChanged}" LostFocus="SettingField_LostFocus" ToolTip="Optional directory containing unrar.exe / unar.exe. Saved automatically in %AppData%\GogCheck\settings.json." VerticalContentAlignment="Center" Margin="0,0,4,0" />
+                <TextBlock Grid.Column="0"
+                           Text="UnRAR directory:"
+                           ToolTip="Optional. Only needed to enable CRC test-extraction of RAR archives. Saved automatically in %AppData%\GogCheck\settings.json."
+                           VerticalAlignment="Center"
+                           Margin="0,0,6,0" />
+                <TextBox Grid.Column="1"
+                         Text="{Binding UnrarDirectory, UpdateSourceTrigger=PropertyChanged}"
+                         LostFocus="SettingField_LostFocus"
+                         ToolTip="Optional. Only needed to enable CRC test-extraction of RAR archives. Saved automatically in %AppData%\GogCheck\settings.json."
+                         VerticalContentAlignment="Center"
+                         Margin="0,0,4,0" />
                 <Button Grid.Column="2" Content="..." Command="{Binding BrowseUnrarDirCommand}" Padding="8,2" />
             </Grid>
         </Expander>
@@ -153,15 +186,24 @@
                      TextWrapping="NoWrap" />
         </DockPanel>
 
-        <!-- Row 6: Status & export bar -->
-        <DockPanel Grid.Row="6" Margin="0,8,0,0">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button Content="Clear" Command="{Binding ClearCommand}" Padding="10,4" Margin="0,0,8,0" />
-                <Button Content="Export TXT" Command="{Binding ExportTextCommand}" Padding="10,4" Margin="0,0,6,0" />
-                <Button Content="Export CSV" Command="{Binding ExportCsvCommand}" Padding="10,4" Margin="0,0,6,0" />
-                <Button Content="Export JSON" Command="{Binding ExportJsonCommand}" Padding="10,4" />
-            </StackPanel>
-            <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-        </DockPanel>
+        <!-- Row 6: Status, progress bar & export bar -->
+        <StackPanel Grid.Row="6" Margin="0,8,0,0">
+            <ProgressBar Height="4"
+                         Margin="0,0,0,6"
+                         Minimum="0"
+                         Maximum="{Binding TotalFiles}"
+                         Value="{Binding ProcessedFiles, Mode=OneWay}"
+                         IsIndeterminate="{Binding IsProgressIndeterminate}"
+                         Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}" />
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="Clear" Command="{Binding ClearCommand}" Padding="10,4" Margin="0,0,8,0" />
+                    <Button Content="Export TXT" Command="{Binding ExportTextCommand}" Padding="10,4" Margin="0,0,6,0" />
+                    <Button Content="Export CSV" Command="{Binding ExportCsvCommand}" Padding="10,4" Margin="0,0,6,0" />
+                    <Button Content="Export JSON" Command="{Binding ExportJsonCommand}" Padding="10,4" />
+                </StackPanel>
+                <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            </DockPanel>
+        </StackPanel>
     </Grid>
 </Window>
