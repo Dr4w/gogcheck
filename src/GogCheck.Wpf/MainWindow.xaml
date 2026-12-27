@@ -45,17 +45,43 @@
             <Button Grid.Column="5" Content="Stop" Command="{Binding StopCommand}" Padding="12,4" />
         </Grid>
 
-        <!-- Row 1: Check options -->
-        <WrapPanel Grid.Row="1" Margin="0,0,0,8">
-            <CheckBox Content="Signature (WinVerifyTrust)" IsChecked="{Binding CheckSignatures}" Margin="0,0,14,4" />
-            <CheckBox Content=".bin MD5" IsChecked="{Binding CheckBinaries}" Margin="0,0,14,4" />
-            <CheckBox Content="Skip .bin MD5 (-B)" IsChecked="{Binding DisableBinChecksum}" Margin="0,0,14,4" />
-            <CheckBox Content="Inno Setup (-i)" IsChecked="{Binding CheckInnoSetup}" Margin="0,0,14,4" />
-            <CheckBox Content="Skip extract (-I)" IsChecked="{Binding DisableInnoExtracting}" Margin="0,0,14,4" />
-            <CheckBox Content="RAR extract (--gog)" IsChecked="{Binding EnableRarExtraction}" Margin="0,0,14,4" />
-            <CheckBox Content="All .exe (-f)" IsChecked="{Binding AllExecutables}" Margin="0,0,14,4" />
-            <CheckBox Content="Recursive (-r)" IsChecked="{Binding Recursive}" Margin="0,0,14,4" />
-        </WrapPanel>
+        <!-- Row 1: Check options (2 balanced rows grouped logically) -->
+        <StackPanel Grid.Row="1" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                <CheckBox Content="Signature"
+                          IsChecked="{Binding CheckSignatures}"
+                          ToolTip="Verify Authenticode signature and exact GOG organization via WinVerifyTrust (CLI: -s)"
+                          Margin="0,0,16,0" />
+                <CheckBox Content=".bin MD5"
+                          IsChecked="{Binding CheckBinaries}"
+                          ToolTip="Verify embedded .bin MD5 checksums (CLI: -b)"
+                          Margin="0,0,12,0" />
+                <CheckBox Content="Skip MD5"
+                          IsChecked="{Binding DisableBinChecksum}"
+                          ToolTip="Check .bin presence only, skipping MD5 calculation (CLI: -B)"
+                          Margin="0,0,16,0" />
+                <CheckBox Content="Inno Setup"
+                          IsChecked="{Binding CheckInnoSetup}"
+                          ToolTip="Probe, list, and verify Inno Setup installer contents with innoextract (CLI: -i)"
+                          Margin="0,0,12,0" />
+                <CheckBox Content="Skip extract"
+                          IsChecked="{Binding DisableInnoExtracting}"
+                          ToolTip="Run Inno Setup listing and checksum count check without test-extracting (CLI: -I)" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <CheckBox Content="RAR extract"
+                          IsChecked="{Binding EnableRarExtraction}"
+                          ToolTip="Pass --gog to innoextract when unrar/unar is available; uncheck to disable (CLI: -R to disable)"
+                          Margin="0,0,16,0" />
+                <CheckBox Content="All .exe"
+                          IsChecked="{Binding AllExecutables}"
+                          ToolTip="Scan all .exe files instead of only setup_*.exe and patch_*.exe (CLI: -f)"
+                          Margin="0,0,12,0" />
+                <CheckBox Content="Recursive"
+                          IsChecked="{Binding Recursive}"
+                          ToolTip="Traverse selected folders recursively (CLI: -r)" />
+            </StackPanel>
+        </StackPanel>
 
         <!-- Row 2: Optional unrar directory (collapsed by default) -->
         <Expander Grid.Row="2" Header="Advanced" IsExpanded="False" Margin="0,0,0,8">
@@ -72,28 +98,47 @@
             </Grid>
         </Expander>
 
-        <!-- Row 3: Results DataGrid -->
-        <DataGrid Grid.Row="3"
-                  ItemsSource="{Binding Results}"
-                  SelectedItem="{Binding SelectedRow}"
-                  AutoGenerateColumns="False"
-                  IsReadOnly="True"
-                  SelectionMode="Single"
-                  CanUserAddRows="False"
-                  CanUserDeleteRows="False"
-                  GridLinesVisibility="Horizontal">
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="42" />
-                <DataGridTextColumn Header="Status" Binding="{Binding Overall}" Width="70" />
-                <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="2*" />
-                <DataGridTextColumn Header="Signature" Binding="{Binding SignatureText}" Width="140" />
-                <DataGridTextColumn Header="Organization" Binding="{Binding Organization}" Width="*" />
-                <DataGridTextColumn Header="Timestamp" Binding="{Binding TimestampText}" Width="155" />
-                <DataGridTextColumn Header=".bin" Binding="{Binding BinariesText}" Width="120" />
-                <DataGridTextColumn Header="Inno" Binding="{Binding InnoSetupText}" Width="110" />
-                <DataGridTextColumn Header="Errors" Binding="{Binding ErrorsText}" Width="1.5*" />
-            </DataGrid.Columns>
-        </DataGrid>
+        <!-- Row 3: Results DataGrid with empty-state watermark -->
+        <Grid Grid.Row="3">
+            <DataGrid ItemsSource="{Binding Results}"
+                      SelectedItem="{Binding SelectedRow}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      SelectionMode="Single"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      GridLinesVisibility="Horizontal">
+                <DataGrid.Columns>
+                    <DataGridTextColumn Header="#" Binding="{Binding Index}" Width="42" MinWidth="36" />
+                    <DataGridTextColumn Header="Status" Binding="{Binding Overall}" Width="70" MinWidth="62" />
+                    <DataGridTextColumn Header="File" Binding="{Binding FileName}" Width="2*" MinWidth="90" />
+                    <DataGridTextColumn Header="Signature" Binding="{Binding SignatureText}" Width="140" MinWidth="85" />
+                    <DataGridTextColumn Header="Organization" Binding="{Binding Organization}" Width="*" MinWidth="105" />
+                    <DataGridTextColumn Header="Timestamp" Binding="{Binding TimestampText}" Width="155" MinWidth="92" />
+                    <DataGridTextColumn Header=".bin" Binding="{Binding BinariesText}" Width="120" MinWidth="56" />
+                    <DataGridTextColumn Header="Inno" Binding="{Binding InnoSetupText}" Width="110" MinWidth="56" />
+                    <DataGridTextColumn Header="Errors" Binding="{Binding ErrorsText}" Width="1.5*" MinWidth="72" />
+                </DataGrid.Columns>
+            </DataGrid>
+
+            <TextBlock Text="Drop installer files or folders here"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       FontSize="14"
+                       Opacity="0.55"
+                       IsHitTestVisible="False">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Results.Count}" Value="0">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
 
         <GridSplitter Grid.Row="4" Height="6" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeBehavior="PreviousAndNext" />
 
